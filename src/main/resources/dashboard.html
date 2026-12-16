@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sekiro 控制台</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #17212b;
+            --muted: #64748b;
+            --line: #d8e0e8;
+            --surface: #fff;
+            --background: #f3f5f7;
+            --blue: #0b6bcb;
+            --teal: #0f766e;
+            --red: #b42318;
+            --amber: #b45309;
+            --green: #16794c;
+            --radius: 6px;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--background);
+            color: var(--ink);
+            font: 14px/1.45 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        }
+
+        .layout {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px 20px 28px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+            gap: 10px;
+        }
+
+        .brand-mark {
+            width: 28px;
+            height: 28px;
+            border: 2px solid var(--blue);
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            font-weight: 700;
+            color: var(--blue);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 19px;
+            letter-spacing: 0;
+        }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .controls input,
+        .controls select {
+            min-width: 0;
+            height: 32px;
+            padding: 0 8px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: #fff;
+            font: inherit;
+        }
+
+        .search {
+            width: 190px;
+        }
+
+        .group-filter {
+            max-width: 130px;
+        }
+
+        .action-filter {
+            max-width: 150px;
+        }
+
+        button,
+        .toggle {
+            height: 32px;
+            padding: 0 10px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: #fff;
+            color: var(--ink);
+            font: inherit;
+            cursor: pointer;
+        }
+
+        button:hover,
+        .toggle:hover {
+            border-color: #9fb1c2;
+        }
+
+        .toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .stat {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 11px 12px;
+            min-width: 0;
+        }
+
+        .stat-label {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .stat-value {
+            font-size: 22px;
+            font-weight: 650;
+            margin-top: 2px;
+        }
+
+        .panel {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            overflow: hidden;
+            margin-bottom: 12px;
+        }
+
+        .panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--line);
+            background: #fbfcfd;
+        }
+
+        .panel-title {
+            font-weight: 650;
+            font-size: 14px;
+        }
+
+        .panel-meta {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .table-wrap {
+            overflow: auto;
+            max-height: min(34vh, 340px);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+
+        th,
+        td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #e9eef3;
+            text-align: left;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        th {
+            position: sticky;
+            top: 0;
+            background: #fff;
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 600;
+            z-index: 1;
+        }
+
+        td.num,
+        th.num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .mono {
+            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+            font-size: 12px;
+        }
+
+        .status {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .success { color: var(--green); background: #e7f4ed; }
+        .failed { color: var(--red); background: #fcebea; }
+        .running { color: var(--blue); background: #e9f2fc; }
+        .streaming { color: var(--teal); background: #e8f5f3; }
+
+        .response-detail {
+            margin: 0;
+            padding: 12px;
+            min-height: 150px;
+            max-height: min(43vh, 430px);
+            overflow: auto;
+            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+            font-size: 12px;
+            line-height: 1.55;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .empty {
+            color: var(--muted);
+            padding: 24px 12px;
+            text-align: center;
+        }
+
+        .offline {
+            color: var(--amber);
+        }
+
+        .login-mask {
+            position: fixed;
+            inset: 0;
+            background: rgba(23, 33, 43, 0.55);
+            display: grid;
+            place-items: center;
+            z-index: 20;
+        }
+
+        .login-mask[hidden] {
+            display: none;
+        }
+
+        .login-card {
+            width: 300px;
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 24px;
+            display: grid;
+            gap: 10px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+            text-align: center;
+        }
+
+        .login-card h2 {
+            margin: 0;
+            font-size: 17px;
+        }
+
+        .login-card p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .login-mark {
+            margin: 0 auto;
+        }
+
+        .login-card input {
+            height: 34px;
+            padding: 0 10px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            font: inherit;
+        }
+
+        .login-card button {
+            height: 34px;
+            background: var(--blue);
+            border: 1px solid var(--blue);
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .login-card button:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
+
+        .login-error {
+            color: var(--red);
+            font-size: 12px;
+        }
+
+        @media (max-width: 900px) {
+            .layout { padding: 14px 12px 20px; }
+            .topbar { align-items: flex-start; flex-direction: column; }
+            .controls { width: 100%; }
+            .search { flex: 1; }
+            .response-detail { max-height: 300px; }
+        }
+
+        @media (max-width: 480px) {
+            .stats { gap: 8px; }
+            .stat-value { font-size: 19px; }
+            .search { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+<div class="login-mask" id="loginMask">
+    <form class="login-card" id="loginForm">
+        <div class="brand-mark login-mark">S</div>
+        <h2>Sekiro 控制台</h2>
+        <p>请输入访问密码登录</p>
+        <input id="loginPassword" type="password" placeholder="访问密码" autocomplete="current-password" required>
+        <div class="login-error" id="loginError" hidden>密码错误，请重试</div>
+        <button type="submit" id="loginButton">登 录</button>
+    </form>
+</div>
+
+<main class="layout">
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark">S</div>
+            <h1>Sekiro 控制台</h1>
+        </div>
+        <div class="controls">
+            <select id="groupFilter" class="group-filter" aria-label="按 group 过滤">
+                <option value="">全部 Group</option>
+            </select>
+            <select id="actionFilter" class="action-filter" aria-label="按 action 过滤">
+                <option value="">全部 Action</option>
+            </select>
+            <select id="statusFilter" aria-label="按状态过滤">
+                <option value="">全部状态</option>
+                <option value="SUCCESS">成功</option>
+                <option value="FAILED">失败</option>
+                <option value="RUNNING">进行中</option>
+                <option value="STREAMING">流式</option>
+            </select>
+            <input id="searchInput" class="search" type="search" placeholder="搜索参数 / 响应" aria-label="搜索调用内容">
+            <label class="toggle"><input id="autoRefresh" type="checkbox" checked> 自动刷新</label>
+            <button id="refreshButton" type="button">刷新</button>
+            <button id="clearButton" type="button">清空</button>
+            <button id="logoutButton" type="button">退出</button>
+        </div>
+    </header>
+
+    <section class="stats" aria-label="全局统计">
+        <div class="stat"><div class="stat-label">总调用</div><div class="stat-value" id="started">0</div></div>
+        <div class="stat"><div class="stat-label">进行中</div><div class="stat-value" id="running">0</div></div>
+        <div class="stat"><div class="stat-label">成功</div><div class="stat-value" id="success">0</div></div>
+        <div class="stat"><div class="stat-label">失败</div><div class="stat-value" id="failed">0</div></div>
+        <div class="stat"><div class="stat-label">在线客户端</div><div class="stat-value" id="clientCount">0</div></div>
+        <div class="stat"><div class="stat-label">Action 数</div><div class="stat-value" id="actionCount">0</div></div>
+    </section>
+
+    <section class="panel" aria-label="在线客户端">
+        <div class="panel-head">
+            <div class="panel-title">在线客户端</div>
+            <div class="panel-meta">设备注册后可被 RPC 调度</div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th style="width:22%">Group</th>
+                    <th style="width:30%">Client</th>
+                    <th style="width:26%">来源</th>
+                    <th style="width:12%">上线时间</th>
+                    <th class="num" style="width:10%">已连接</th>
+                </tr>
+                </thead>
+                <tbody id="clientRows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="Action 统计">
+        <div class="panel-head">
+            <div class="panel-title">Action 统计</div>
+            <div class="panel-meta" id="metricsMeta">--</div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th style="width:17%">Group</th>
+                    <th style="width:19%">Action</th>
+                    <th class="num" style="width:9%">调用</th>
+                    <th class="num" style="width:9%">成功</th>
+                    <th class="num" style="width:9%">失败</th>
+                    <th class="num" style="width:9%">平均</th>
+                    <th class="num" style="width:9%">P95</th>
+                    <th class="num" style="width:9%">最大</th>
+                    <th style="width:10%">最近</th>
+                </tr>
+                </thead>
+                <tbody id="actionRows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="最近调用">
+        <div class="panel-head">
+            <div class="panel-title">最近调用</div>
+            <div class="panel-meta" id="eventMeta">--</div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th style="width:9%">时间</th>
+                    <th style="width:8%">状态</th>
+                    <th class="num" style="width:7%">耗时</th>
+                    <th style="width:6%">来源</th>
+                    <th style="width:12%">Group</th>
+                    <th style="width:14%">Action</th>
+                    <th style="width:11%">Client</th>
+                    <th style="width:27%">返回内容</th>
+                    <th style="width:6%">操作</th>
+                </tr>
+                </thead>
+                <tbody id="eventRows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="响应内容">
+        <div class="panel-head">
+            <div class="panel-title">调用内容</div>
+            <div class="panel-meta" id="detailMeta">未选择调用</div>
+        </div>
+        <pre class="response-detail" id="detailPayload">选择一条调用后，这里显示请求参数和 RPC 返回数据。</pre>
+    </section>
+</main>
+
+<script>
+    const basePath = location.pathname.startsWith('/business-demo/') ? '/business-demo' : '/business';
+    const metricsUrl = basePath + '/metrics';
+    const eventsUrl = basePath + '/rpcEvents';
+    const clientsUrl = basePath + '/clients';
+    const loginUrl = basePath + '/dashboardLogin';
+    const logoutUrl = basePath + '/dashboardLogout';
+
+    const element = id => document.getElementById(id);
+    const state = {
+        metrics: null, events: [], clients: [],
+        selectedId: null, refreshTimer: null,
+        online: true, authed: false
+    };
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>'"]/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        })[ch]);
+    }
+
+    function formatTime(value) {
+        if (!value) return '--';
+        return new Date(value).toLocaleTimeString([], { hour12: false });
+    }
+
+    function formatDuration(value) {
+        if (value < 0 || value === undefined || value === null) return '--';
+        if (value < 1000) return value + 'ms';
+        if (value < 60000) return (value / 1000).toFixed(2) + 's';
+        return Math.floor(value / 60000) + 'm' + Math.round((value % 60000) / 1000) + 's';
+    }
+
+    function formatBytes(value) {
+        if (!value) return '0B';
+        if (value < 1024) return value + 'B';
+        if (value < 1024 * 1024) return (value / 1024).toFixed(1) + 'KB';
+        return (value / 1024 / 1024).toFixed(2) + 'MB';
+    }
+
+    function snippet(text, max = 120) {
+        const value = String(text ?? '');
+        return value.length > max ? value.slice(0, max) + '…' : value;
+    }
+
+    function payloadText(value) {
+        const text = String(value ?? '');
+        if (!text) return '';
+        const trimmed = text.trim();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+                return JSON.stringify(JSON.parse(trimmed), null, 2);
+            } catch (_) {
+                return text;
+            }
+        }
+        return text;
+    }
+
+    function statusClass(status) {
+        return String(status || 'running').toLowerCase();
+    }
+
+    function statusLabel(status) {
+        const labels = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中', STREAMING: '流式' };
+        return labels[status] || status || '进行中';
+    }
+
+    function renderStats() {
+        const summary = state.metrics?.summary || {};
+        element('started').textContent = summary.started ?? 0;
+        element('running').textContent = summary.running ?? 0;
+        element('success').textContent = summary.success ?? 0;
+        element('failed').textContent = summary.failed ?? 0;
+        element('clientCount').textContent = state.clients.length;
+        element('actionCount').textContent = summary.actionCount ?? 0;
+        element('metricsMeta').textContent = state.online
+            ? '更新于 ' + formatTime(summary.updatedAt || Date.now())
+            : '连接异常';
+        element('metricsMeta').classList.toggle('offline', !state.online);
+    }
+
+    function filterRows(rows, textGetter) {
+        const group = element('groupFilter').value;
+        const action = element('actionFilter').value;
+        const status = element('statusFilter').value;
+        const search = element('searchInput').value.trim().toLowerCase();
+        return rows.filter(item => {
+            if (group && item.group !== group) return false;
+            if (action && item.action !== action) return false;
+            if (status && status !== (item.status || 'RUNNING')) return false;
+            return !search || textGetter(item).toLowerCase().includes(search);
+        });
+    }
+
+    function renderClients() {
+        element('clientRows').innerHTML = state.clients.map(item => `
+            <tr>
+                <td title="${escapeHtml(item.group)}">${escapeHtml(item.group)}</td>
+                <td title="${escapeHtml(item.clientId)}">${escapeHtml(item.clientId)}</td>
+                <td title="${escapeHtml(item.remote || '')}">${escapeHtml(item.remote || '--')}</td>
+                <td>${formatTime(item.connectedAt)}</td>
+                <td class="num">${formatDuration(item.connectedAt ? Date.now() - item.connectedAt : -1)}</td>
+            </tr>`).join('') || '<tr><td colspan="5" class="empty">暂无在线客户端</td></tr>';
+    }
+
+    function renderActions() {
+        const rows = filterRows(state.metrics?.actions || [], item =>
+            [item.group, item.action].join(' '));
+        element('actionRows').innerHTML = rows.map(item => `
+            <tr>
+                <td title="${escapeHtml(item.group)}">${escapeHtml(item.group)}</td>
+                <td title="${escapeHtml(item.action)}">${escapeHtml(item.action)}</td>
+                <td class="num">${item.started ?? 0}</td>
+                <td class="num">${item.success ?? 0}</td>
+                <td class="num">${item.failed ?? 0}</td>
+                <td class="num">${formatDuration(item.avgMs ?? 0)}</td>
+                <td class="num">${formatDuration(item.p95Ms ?? 0)}</td>
+                <td class="num">${formatDuration(item.maxMs ?? 0)}</td>
+                <td>${formatTime(item.lastAt)}</td>
+            </tr>`).join('') || '<tr><td colspan="9" class="empty">暂无 Action 调用</td></tr>';
+    }
+
+    function renderEvents() {
+        const rows = filterRows(state.events, item =>
+            [item.group, item.action, item.clientId, item.requestPreview, item.responsePreview, item.error]
+                .map(value => value || '').join(' '));
+        element('eventMeta').textContent = rows.length + ' / ' + state.events.length + ' 条';
+        element('eventRows').innerHTML = rows.map(item => {
+            const responseText = item.responsePreview || item.error || '';
+            return `
+            <tr data-id="${item.id}" class="event-row" tabindex="0">
+                <td>${formatTime(item.startedAt)}</td>
+                <td><span class="status ${statusClass(item.status)}">${escapeHtml(statusLabel(item.status))}</span></td>
+                <td class="num">${formatDuration(item.durationMs)}</td>
+                <td>${escapeHtml(item.source || '--')}</td>
+                <td title="${escapeHtml(item.group)}">${escapeHtml(item.group)}</td>
+                <td title="${escapeHtml(item.action)}">${escapeHtml(item.action)}</td>
+                <td title="${escapeHtml(item.clientId || '')}">${escapeHtml(item.clientId || '--')}</td>
+                <td class="mono" title="${escapeHtml(responseText)}">${escapeHtml(snippet(responseText)) || '--'}</td>
+                <td><button class="detail-button" type="button" title="${escapeHtml(formatBytes(item.responseBytes))}">查看</button></td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="9" class="empty">暂无调用记录</td></tr>';
+    }
+
+    function renderDetail() {
+        const selected = state.events.find(item => String(item.id) === String(state.selectedId));
+        if (!selected) {
+            element('detailMeta').textContent = '未选择调用';
+            return;
+        }
+        element('detailMeta').textContent = '#' + selected.id + ' · ' + selected.group + ' · ' + selected.action;
+        let payload = '请求参数：\n' + payloadText(selected.requestPreview);
+        payload += '\n\nRPC 返回：\n';
+        if (selected.responsePreview) {
+            payload += payloadText(selected.responsePreview);
+        } else if (selected.error) {
+            payload += selected.error;
+        } else {
+            payload += selected.status === 'SUCCESS' ? '（空响应）' : '等待返回';
+        }
+        payload += '\n\n元数据：' + JSON.stringify({
+            status: selected.responseStatus,
+            responseType: selected.responseType,
+            responseBytes: selected.responseBytes,
+            clientId: selected.clientId,
+            source: selected.source
+        }, null, 2);
+        element('detailPayload').textContent = payload;
+    }
+
+    function renderFilters() {
+        const groups = [...new Set((state.metrics?.actions || []).map(item => item.group))].sort();
+        const actions = [...new Set((state.metrics?.actions || []).map(item => item.action))].sort();
+        rebuildFilter(element('groupFilter'), groups, '全部 Group');
+        rebuildFilter(element('actionFilter'), actions, '全部 Action');
+    }
+
+    function rebuildFilter(select, values, emptyLabel) {
+        const current = select.value;
+        select.innerHTML = '<option value="">' + emptyLabel + '</option>' +
+            values.map(value => '<option value="' + escapeHtml(value) + '">' + escapeHtml(value) + '</option>').join('');
+        if (values.includes(current)) select.value = current;
+    }
+
+    function render() {
+        renderStats();
+        renderFilters();
+        renderClients();
+        renderActions();
+        renderEvents();
+        renderDetail();
+        for (const row of document.querySelectorAll('.event-row')) {
+            const selected = String(row.dataset.id) === String(state.selectedId);
+            row.style.background = selected ? '#f2f8ff' : '';
+        }
+    }
+
+    async function requestJson(url) {
+        const response = await fetch(url, { cache: 'no-store' });
+        const json = await response.json().catch(() => null);
+        if (!json || json.status !== 0) {
+            const error = new Error(json?.message || 'HTTP ' + response.status);
+            error.needLogin = !json || json.status === -4 || response.status === 401;
+            throw error;
+        }
+        return json;
+    }
+
+    function keepSelection() {
+        const exists = state.events.some(item => String(item.id) === String(state.selectedId));
+        if (!exists) {
+            state.selectedId = String(state.events[0]?.id ?? '');
+        }
+    }
+
+    async function refresh() {
+        if (!state.authed) return;
+        try {
+            const [metricRes, eventRes, clientRes] = await Promise.all([
+                requestJson(metricsUrl),
+                requestJson(eventsUrl + '?limit=300'),
+                requestJson(clientsUrl)
+            ]);
+            state.metrics = metricRes.data;
+            state.events = eventRes.data.events || [];
+            state.clients = clientRes.data || [];
+            state.online = true;
+            keepSelection();
+            render();
+        } catch (error) {
+            if (error.needLogin) {
+                showLogin('登录状态已过期，请重新登录');
+                return;
+            }
+            console.warn(error);
+            state.online = false;
+            renderStats();
+        }
+    }
+
+    function showLogin(message) {
+        state.authed = false;
+        if (state.refreshTimer) clearInterval(state.refreshTimer);
+        state.refreshTimer = null;
+        element('loginMask').hidden = false;
+        const error = element('loginError');
+        if (message) {
+            error.textContent = message;
+            error.hidden = false;
+        }
+        element('loginPassword').value = '';
+        element('loginPassword').focus();
+    }
+
+    function setPolling() {
+        if (state.refreshTimer) clearInterval(state.refreshTimer);
+        state.refreshTimer = null;
+        if (state.authed && element('autoRefresh').checked) {
+            state.refreshTimer = setInterval(refresh, 1000);
+        }
+    }
+
+    document.addEventListener('input', event => {
+        if (['groupFilter', 'actionFilter', 'statusFilter', 'searchInput'].includes(event.target.id)) render();
+    });
+    document.addEventListener('change', event => {
+        if (event.target.id === 'autoRefresh') setPolling();
+    });
+    element('refreshButton').addEventListener('click', () => refresh().finally(setPolling));
+    element('clearButton').addEventListener('click', () => {
+        state.events = [];
+        state.selectedId = '';
+        renderEvents();
+        renderDetail();
+    });
+    element('logoutButton').addEventListener('click', async () => {
+        try {
+            await fetch(logoutUrl, { cache: 'no-store' });
+        } catch (_) {
+            // still force re-login locally even if the request fails
+        }
+        showLogin('已退出登录');
+    });
+    element('loginForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = element('loginButton');
+        button.disabled = true;
+        element('loginError').hidden = true;
+        try {
+            const response = await fetch(loginUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: element('loginPassword').value })
+            });
+            const json = await response.json().catch(() => null);
+            if (json && json.status === 0) {
+                state.authed = true;
+                element('loginMask').hidden = true;
+                await refresh();
+                setPolling();
+            } else {
+                const error = element('loginError');
+                error.textContent = '密码错误，请重试';
+                error.hidden = false;
+            }
+        } catch (_) {
+            const error = element('loginError');
+            error.textContent = '登录失败，请检查服务状态';
+            error.hidden = false;
+        } finally {
+            button.disabled = false;
+        }
+    });
+    document.addEventListener('click', event => {
+        const row = event.target.closest('.event-row');
+        if (!row) return;
+        state.selectedId = row.dataset.id;
+        render();
+    });
+    document.addEventListener('keydown', event => {
+        if ((event.key !== 'Enter' && event.key !== ' ') || !event.target.matches('.event-row')) return;
+        event.preventDefault();
+        state.selectedId = event.target.dataset.id;
+        render();
+    });
+
+    (async () => {
+        try {
+            await requestJson(metricsUrl);
+            state.authed = true;
+            element('loginMask').hidden = true;
+            await refresh();
+        } catch (error) {
+            if (error.needLogin) {
+                showLogin();
+            } else {
+                console.warn(error);
+                state.online = false;
+            }
+        } finally {
+            setPolling();
+        }
+    })();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+FROM registry.cn-beijing.aliyuncs.com/iinti/common:sekiro-all-in-one-latest
+
+WORKDIR /app
+COPY app/ ./
+
+RUN chmod +x /app/bin/sekiro.sh && mkdir -p /app/logs
+
+ENV TZ=Asia/Shanghai
+EXPOSE 5612
+VOLUME ["/app/logs"]
+
+ENTRYPOINT ["/app/bin/sekiro.sh"]

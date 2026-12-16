@@ -17,6 +17,7 @@ import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +31,8 @@ public abstract class NettyClient {
     private final Channel channel;
     @Getter
     private final long consistentKey;
+    @Getter
+    private final long registerTime = System.currentTimeMillis();
 
     private final AtomicInteger sequenceGenerator = new AtomicInteger(1);
 
@@ -144,8 +147,9 @@ public abstract class NettyClient {
         return new NettyClient(channel, group, clientId) {
             @Override
             public Object buildNettyClientRequest(JSONObject jsonObject, int seq) {
-                jsonObject.put(Constants.REVERSED_WORDS.WEB_SOCKET_SEQ_NUMBER, seq);
-                return new TextWebSocketFrame(jsonObject.toJSONString());
+                JSONObject requestCopy = new JSONObject(new LinkedHashMap<>(jsonObject));
+                requestCopy.put(Constants.REVERSED_WORDS.WEB_SOCKET_SEQ_NUMBER, seq);
+                return new TextWebSocketFrame(requestCopy.toJSONString());
             }
         };
     }

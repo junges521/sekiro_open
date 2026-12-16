@@ -49,6 +49,33 @@ Sekiro's main functionality is: **exposing capabilities from restricted context 
 * Run the script: `bin/sekiro.sh` or `bin/sekiro.bat`
 * Documentation: [http://127.0.0.1:5612/sekiro-doc](http://127.0.0.1:5612/sekiro-doc) (assuming your service is deployed on localhost: `127.0.0.1`)
 
+
+## Call Monitoring and Docker
+
+Open `http://127.0.0.1:5612/business/dashboard` for a login-protected console (like the paid edition) with online clients, live RPC calls, per-action success/failure counts, average latency, P95, and full request/response previews.
+
+The default dashboard password is `sekiro`. Override it with the environment variable `SEKIRO_DASHBOARD_PASSWORD` or the system property `-Dsekiro.dashboard.password=...`.
+
+The JSON APIs (cookie auth required) are:
+
+* `GET /business/metrics`: aggregate action metrics
+* `GET /business/rpcEvents`: recent call events and response previews
+* `GET /business/clients`: online client list
+* `POST /business/dashboardLogin` with `{"password": "..."}`: login and issue the auth cookie
+* `GET /business/dashboardLogout`: logout and clear the cookie
+
+Build and run the Docker image:
+
+```bash
+docker build -t sekiro-open .
+docker run -d --name sekiro-open -p 5612:5612 -v "$PWD/logs:/app/logs" sekiro-open
+```
+
+Set `SEKIRO_DASHBOARD_PASSWORD` in the container environment to change the dashboard password.
+
+Default invocations are randomized across online clients. `bind_client` and `invoke_key` keep their directed and consistent-routing semantics.
+
+
 ## Installation Package
 
 * [iinti sekiro-demo download](https://oss.iinti.cn/sekiro/sekiro-demo)

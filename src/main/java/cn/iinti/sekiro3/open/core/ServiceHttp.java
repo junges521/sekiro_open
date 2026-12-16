@@ -4,6 +4,7 @@ import cn.iinti.sekiro3.business.api.fastjson.JSONException;
 import cn.iinti.sekiro3.business.api.fastjson.JSONObject;
 import cn.iinti.sekiro3.business.api.fastjson.parser.Feature;
 import cn.iinti.sekiro3.business.api.util.Constants;
+import cn.iinti.sekiro3.open.Bootstrap;
 import cn.iinti.sekiro3.business.netty.buffer.ByteBuf;
 import cn.iinti.sekiro3.business.netty.buffer.Unpooled;
 import cn.iinti.sekiro3.business.netty.channel.*;
@@ -13,20 +14,31 @@ import cn.iinti.sekiro3.business.netty.handler.codec.http.websocketx.WebSocketSe
 import cn.iinti.sekiro3.open.core.client.InvokeRecord;
 import cn.iinti.sekiro3.open.core.client.NettyClient;
 import cn.iinti.sekiro3.open.core.client.NettySekiroGroup;
+import cn.iinti.sekiro3.open.core.monitor.MonitorAuth;
+import cn.iinti.sekiro3.open.core.monitor.RpcMonitor;
 import cn.iinti.sekiro3.open.framework.trace.Recorder;
+import cn.iinti.sekiro3.open.framework.safethread.ValueCallback;
 import cn.iinti.sekiro3.open.handlers.SekiroMsgEncoders;
 import cn.iinti.sekiro3.open.handlers.WsHeartbeatHandler;
 import cn.iinti.sekiro3.open.utils.ContentType;
 import cn.iinti.sekiro3.open.utils.DefaultHtmlHttpResponse;
 import cn.iinti.sekiro3.open.utils.NettyUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.BooleanUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
@@ -122,6 +134,57 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
 
         Channel channel = ctx.channel();
         HttpMethod method = req.getMethod();
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/dashboard", "/business-demo/dashboard")) {
+            channel.writeAndFlush(buildDashboardResponse()).addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/dashboardLogin", "/business-demo/dashboardLogin")) {
+            handleDashboardLogin(req, method, channel);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/dashboardLogout", "/business-demo/dashboardLogout")) {
+            DefaultFullHttpResponse logoutRes = NettyUtils.buildJSONHttpResponse(CommonRes.success("ok"));
+            logoutRes.headers().set(HttpHeaders.Names.SET_COOKIE, MonitorAuth.clearCookieValue());
+            channel.writeAndFlush(logoutRes).addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/metrics", "/business-demo/metrics")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(RpcMonitor.get().metrics())))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/clients", "/business-demo/clients")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(collectOnlineClients())))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/rpcEvents", "/business-demo/rpcEvents")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            int limit = NumberUtils.toInt(NettyUtils.getParam(queryStringDecoder.parameters(), "limit"), 200);
+            boolean failedOnly = BooleanUtils.toBoolean(NettyUtils.getParam(queryStringDecoder.parameters(), "failed"));
+            String group = NettyUtils.getParam(queryStringDecoder.parameters(), "group");
+            String action = NettyUtils.getParam(queryStringDecoder.parameters(), "action");
+            String search = NettyUtils.getParam(queryStringDecoder.parameters(), "search");
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(
+                    RpcMonitor.get().events(limit, group, action, search, failedOnly, 0))))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
         ContentType contentType = ContentType.from(req.headers().get("Content-Type"));
         if (contentType == null && !method.equals(HttpMethod.GET)) {
             //不识别的请求类型
@@ -177,6 +240,94 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
 
         channel.writeAndFlush(DefaultHtmlHttpResponse.notFound()).addListener(ChannelFutureListener.CLOSE);
 
+    }
+
+    private boolean dashboardAuthorized(FullHttpRequest req) {
+        if (MonitorAuth.authorized(req)) {
+            return true;
+        }
+        ctx.channel().writeAndFlush(NettyUtils.buildJSONHttpResponse(
+                CommonRes.failed(CommonRes.statusNeedLogin, "dashboard login required")))
+                .addListener(ChannelFutureListener.CLOSE);
+        return false;
+    }
+
+    private void handleDashboardLogin(FullHttpRequest req, HttpMethod method, Channel channel) {
+        JSONObject reqJson = new JSONObject(new LinkedHashMap<>());
+        for (Map.Entry<String, List<String>> entry : queryStringDecoder.parameters().entrySet()) {
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+            reqJson.put(entry.getKey(), entry.getValue().get(0));
+        }
+        if (method.equals(HttpMethod.POST)) {
+            String body = req.content().toString(StandardCharsets.UTF_8);
+            try {
+                JSONObject bodyJson = JSONObject.parseObject(body, Feature.OrderedField);
+                if (bodyJson != null) {
+                    reqJson.putAll(bodyJson);
+                }
+            } catch (JSONException ignored) {
+                // keep query params only
+            }
+        }
+        DefaultFullHttpResponse res;
+        if (MonitorAuth.login(reqJson.getString("password"))) {
+            res = NettyUtils.buildJSONHttpResponse(CommonRes.success(MonitorAuth.token()));
+            res.headers().set(HttpHeaders.Names.SET_COOKIE, MonitorAuth.cookieValue());
+        } else {
+            res = NettyUtils.buildJSONHttpResponse(CommonRes.failed(CommonRes.statusNeedLogin, "wrong password"));
+            res.setStatus(HttpResponseStatus.UNAUTHORIZED);
+        }
+        channel.writeAndFlush(res).addListener(ChannelFutureListener.CLOSE);
+    }
+
+    private List<JSONObject> collectOnlineClients() {
+        List<String> groups = NettySekiroGroup.groupList();
+        List<JSONObject> result = Collections.synchronizedList(new ArrayList<>());
+        if (groups.isEmpty()) {
+            return result;
+        }
+        CountDownLatch latch = new CountDownLatch(groups.size());
+        for (String group : groups) {
+            NettySekiroGroup.createOrGet(group).onlineClients(value -> {
+                if (value.isSuccess()) {
+                    result.addAll(value.v);
+                }
+                latch.countDown();
+            });
+        }
+        try {
+            latch.await(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return result;
+    }
+
+    private DefaultFullHttpResponse buildDashboardResponse() {
+        try (InputStream input = Bootstrap.class.getResourceAsStream("/dashboard.html")) {
+            if (input == null) {
+                throw new IOException("dashboard.html not found");
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = input.read(buffer)) >= 0) {
+                output.write(buffer, 0, length);
+            }
+            DefaultFullHttpResponse response = new DefaultFullHttpResponse(
+                    HttpVersion.HTTP_1_1,
+                    HttpResponseStatus.OK,
+                    Unpooled.wrappedBuffer(output.toByteArray())
+            );
+            response.headers().set("Content-Type", "text/html;charset=utf8");
+            response.headers().set("Cache-Control", "no-store");
+            response.headers().set(HttpHeaders.Names.CONTENT_LENGTH, response.content().readableBytes());
+            return response;
+        } catch (IOException e) {
+            return new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.NOT_FOUND);
+        }
     }
 
     private JSONObject buildRequestJson(FullHttpRequest req, HttpMethod method, ContentType contentType) {

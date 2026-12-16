@@ -51,6 +51,32 @@ Sekiro主要提供的功能是： 受限上下文环境下的功能外放，服�
 * 文档： [http://127.0.0.1:5612/sekiro-doc](http://127.0.0.1:5612/sekiro-doc) 假设你的服务部署在本机：``127.0.0.1``
 
 
+## 调用观测与 Docker
+
+访问 `http://127.0.0.1:5612/business/dashboard` 打开控制台（与商业版一致需要登录），支持在线客户端列表、RPC 调用记录、每个 action 的成功/失败次数、平均耗时、P95 以及完整的请求/返回内容。
+
+默认访问密码为 `sekiro`，可通过环境变量 `SEKIRO_DASHBOARD_PASSWORD` 或系统属性 `-Dsekiro.dashboard.password=...` 覆盖。
+
+观测接口（需要登录 Cookie）：
+
+* `GET /business/metrics`：action 汇总统计
+* `GET /business/rpcEvents`：最近调用事件和响应预览
+* `GET /business/clients`：在线客户端列表
+* `POST /business/dashboardLogin`，请求体 `{"password": "..."}`：登录并下发访问 Cookie
+* `GET /business/dashboardLogout`：退出登录并清除 Cookie
+
+构建并运行 Docker 镜像：
+
+```bash
+docker build -t sekiro-open .
+docker run -d --name sekiro-open -p 5612:5612 -v "$PWD/logs:/app/logs" sekiro-open
+```
+
+容器内可通过环境变量 `SEKIRO_DASHBOARD_PASSWORD` 修改控制台密码。
+
+默认调用在所有在线 client 中随机分配；`bind_client` 和 `invoke_key` 的定向/一致性路由语义保持不变。
+
+
 ## 安装包
 
 * [iinti sekiro-demo download](https://oss.iinti.cn/sekiro/sekiro-demo)

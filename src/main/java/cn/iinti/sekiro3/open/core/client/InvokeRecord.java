@@ -8,6 +8,8 @@ import cn.iinti.sekiro3.business.netty.channel.Channel;
 import cn.iinti.sekiro3.business.netty.channel.ChannelFutureListener;
 import cn.iinti.sekiro3.open.core.CommonRes;
 import cn.iinti.sekiro3.open.core.Session;
+import cn.iinti.sekiro3.open.core.monitor.RpcCallEvent;
+import cn.iinti.sekiro3.open.core.monitor.RpcMonitor;
 import cn.iinti.sekiro3.open.framework.trace.Recorder;
 import cn.iinti.sekiro3.open.handlers.SekiroMsgEncoders;
 import cn.iinti.sekiro3.open.utils.NettyUtils;
@@ -36,18 +38,25 @@ public class InvokeRecord {
     public boolean hasResponseSegmentHttpHeader = false;
 
     public Integer invokerSeq = null;
+    private final RpcCallEvent monitorEvent;
 
     public InvokeRecord(JSONObject request, Channel requestChannel, boolean keepAlive) {
         this.request = request;
         this.requestChannel = requestChannel;
         this.keepAlive = keepAlive;
         this.recorder = Session.get(requestChannel).getRecorder();
+        this.monitorEvent = RpcMonitor.start(request, requestChannel);
+    }
+
+    public RpcCallEvent getMonitorEvent() {
+        return monitorEvent;
     }
 
 
     public void afterForward(NettyClient nettyClient, Integer seq) {
         this.seq = seq;
         this.nettyClient = nettyClient;
+        RpcMonitor.setClient(monitorEvent, nettyClient.getClientId());
 
         recorder.recordEvent(() -> "forward invoke seq:" + seq + " request:" + request.toJSONString() + "to client: " + nettyClient.getClientId());
         String invokeTimeoutString = request.getString(Constants.REVERSED_WORDS.INVOKE_TIME_OUT);
@@ -63,6 +72,16 @@ public class InvokeRecord {
 
 
     public void response(CommonRes<?> commonRes) {
+        if (commonRes.isOk()) {
+            RpcMonitor.finish(
+                    monitorEvent,
+                    commonRes.getStatus(),
+                    commonRes.getClientId(),
+                    JSONObject.toJSONString(commonRes)
+            );
+        } else {
+            RpcMonitor.failed(monitorEvent, commonRes.getClientId(), commonRes.getMessage());
+        }
         if (!commonRes.isOk()) {
             recorder.recordEvent(() -> "response failed:" + commonRes.getMessage());
         }
@@ -90,6 +109,8 @@ public class InvokeRecord {
             sekiroPacket.setType(SekiroPacketType.S_TYPE_INVOKE_RESPONSE.getCode());
         }
         sekiroPacket.addHeader(Constants.COMMON_HEADERS.HEADER_CLIENT_ID, nettyClient.getClientId());
+        boolean isSegmentPacket = "true".equalsIgnoreCase(sekiroPacket.getHeader(Constants.PAYLOAD_CONTENT_TYPE.SEGMENT_STREAM_FLAG));
+        RpcMonitor.packetReceived(monitorEvent, sekiroPacket, !isSegmentPacket);
 
         boolean isHttpRequest = requestChannel.pipeline().get(SekiroMsgEncoders.CommonRes2HttpEncoder.class) != null;
         doResponse(isHttpRequest ? NettyUtils.buildHttpResponse(sekiroPacket, this) : sekiroPacket);

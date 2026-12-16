@@ -15,6 +15,7 @@ import org.apache.commons.lang3.StringUtils;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 public class NettySekiroGroup {
@@ -157,6 +158,28 @@ public class NettySekiroGroup {
     }
 
 
+    /**
+     * Default routing is randomized across online clients. bind_client and invoke_key
+     * retain directed and sticky semantics respectively.
+     */
+    public void randomAllocate(ValueCallback<NettyClient> valueCallback) {
+        safeDo(() -> {
+            List<NettyClient> candidates = new ArrayList<>();
+            for (NettyClient nettyClient : clientList) {
+                if (nettyClient.getChannel().isActive() && !nettyClient.offline) {
+                    candidates.add(nettyClient);
+                }
+            }
+            if (candidates.isEmpty()) {
+                ValueCallback.failed(wrapWithEmptyDelay(valueCallback), "no device");
+                return;
+            }
+            NettyClient selected = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+            ValueCallback.success(wrapWithEmptyDelay(valueCallback), selected);
+        });
+    }
+
+
     private int emptyQueueCounter = 0;
     private long firstEmptyTimestamp = 0;
 
@@ -274,6 +297,24 @@ public class NettySekiroGroup {
         });
     }
 
+    public void onlineClients(ValueCallback<List<JSONObject>> valueCallback) {
+        safeDo(() -> {
+            List<JSONObject> ret = new ArrayList<>();
+            for (NettyClient nettyClient : clientList) {
+                if (nettyClient.isDown()) {
+                    continue;
+                }
+                JSONObject item = new JSONObject(new LinkedHashMap<>());
+                item.put("group", sekiroGroup);
+                item.put("clientId", nettyClient.getClientId());
+                item.put("remote", String.valueOf(nettyClient.getChannel().remoteAddress()));
+                item.put("connectedAt", nettyClient.getRegisterTime());
+                ret.add(item);
+            }
+            ValueCallback.success(valueCallback, ret);
+        });
+    }
+
     public void offlineQueue(ValueCallback<List<NettyClient>> valueCallback) {
         safeDo(() -> {
             List<NettyClient> ret = new LinkedList<>();
@@ -303,7 +344,7 @@ public class NettySekiroGroup {
         } else if (StringUtils.isNotBlank(sekiroAllocateKey)) {
             sekiroGroup.consistentAllocate(sekiroAllocateKey, valueCallback);
         } else {
-            sekiroGroup.queueRotateAllocate(valueCallback);
+            sekiroGroup.randomAllocate(valueCallback);
         }
     }
 

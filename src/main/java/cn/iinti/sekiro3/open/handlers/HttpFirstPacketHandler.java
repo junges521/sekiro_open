@@ -90,6 +90,10 @@ public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
     private final String[] sekiroHttpRequestPrefix = new String[]{
             "/business/invoke", "/business/groupList", "/business/clientQueue",
             "/business-demo/invoke", "/business-demo/groupList", "/business-demo/clientQueue",
+            "/business/dashboard", "/business/metrics", "/business/rpcEvents",
+            "/business-demo/dashboard", "/business-demo/metrics", "/business-demo/rpcEvents",
+            "/business/dashboardLogin", "/business/dashboardLogout", "/business/clients",
+            "/business-demo/dashboardLogin", "/business-demo/dashboardLogout", "/business-demo/clients",
     };
 
     //////// 下面两种场景，是需要在netty端聚合为http请求，并且在http端处理 ////
