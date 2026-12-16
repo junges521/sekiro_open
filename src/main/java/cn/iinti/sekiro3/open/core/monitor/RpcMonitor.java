@@ -38,6 +38,7 @@ public final class RpcMonitor {
     private final AtomicLong totalFailed = new AtomicLong();
     private final AtomicInteger running = new AtomicInteger();
     private final ConcurrentSkipListMap<String, ActionStats> actions = new ConcurrentSkipListMap<>();
+    private final ConcurrentSkipListMap<String, ClientStats> clients = new ConcurrentSkipListMap<>();
     private final Deque<RpcCallEvent> recentEvents = new ConcurrentLinkedDeque<>();
 
     private RpcMonitor() {
@@ -70,9 +71,13 @@ public final class RpcMonitor {
     }
 
     public static void setClient(RpcCallEvent event, String clientId) {
-        if (event != null && StringUtils.isNotBlank(clientId)) {
-            event.setClientId(clientId);
+        if (event == null || StringUtils.isBlank(clientId)) {
+            return;
         }
+        if (!event.markClientAttached(clientId)) {
+            return;
+        }
+        INSTANCE.clientStats(event.getGroup(), clientId).start(event.getAction());
     }
 
     public static void finish(RpcCallEvent event, int status, String clientId, String responsePreview) {
@@ -96,6 +101,7 @@ public final class RpcMonitor {
         }
         INSTANCE.running.decrementAndGet();
         INSTANCE.completeStats(event, success, duration);
+        INSTANCE.completeClientStats(event, success, duration);
     }
 
     public static void failed(RpcCallEvent event, String clientId, String error) {
@@ -114,6 +120,7 @@ public final class RpcMonitor {
         INSTANCE.totalFailed.incrementAndGet();
         INSTANCE.running.decrementAndGet();
         INSTANCE.completeStats(event, false, duration);
+        INSTANCE.completeClientStats(event, false, duration);
     }
 
     public static void packetReceived(RpcCallEvent event, SekiroPacket packet, boolean finalPacket) {
@@ -159,6 +166,7 @@ public final class RpcMonitor {
         }
         INSTANCE.running.decrementAndGet();
         INSTANCE.completeStats(event, success, duration);
+        INSTANCE.completeClientStats(event, success, duration);
     }
 
     public JSONObject metrics() {
@@ -169,6 +177,7 @@ public final class RpcMonitor {
         summary.put("failed", totalFailed.get());
         summary.put("running", running.get());
         summary.put("actionCount", actions.size());
+        summary.put("deviceCount", clients.size());
         summary.put("updatedAt", System.currentTimeMillis());
         root.put("summary", summary);
 
@@ -197,6 +206,10 @@ public final class RpcMonitor {
     }
 
     public List<RpcCallEvent> events(int limit, String group, String action, String search, boolean failedOnly, long sinceId) {
+        return events(limit, group, action, null, search, failedOnly, sinceId);
+    }
+
+    public List<RpcCallEvent> events(int limit, String group, String action, String clientId, String search, boolean failedOnly, long sinceId) {
         List<RpcCallEvent> result = new ArrayList<>();
         String normalizedSearch = StringUtils.lowerCase(StringUtils.trimToEmpty(search));
         for (RpcCallEvent event : recentEvents) {
@@ -207,6 +220,9 @@ public final class RpcMonitor {
                 continue;
             }
             if (StringUtils.isNotBlank(action) && !StringUtils.equals(event.getAction(), action)) {
+                continue;
+            }
+            if (StringUtils.isNotBlank(clientId) && !StringUtils.equals(event.getClientId(), clientId)) {
                 continue;
             }
             if (failedOnly && !RpcCallEvent.STATUS_FAILED.equals(event.getStatus())) {
@@ -235,6 +251,37 @@ public final class RpcMonitor {
         if (stats != null) {
             stats.complete(success, duration);
         }
+    }
+
+    private void completeClientStats(RpcCallEvent event, boolean success, long duration) {
+        if (!event.hasClientAttached()) {
+            return;
+        }
+        String clientId = event.getClientId();
+        if (StringUtils.isBlank(clientId)) {
+            return;
+        }
+        ClientStats stats = clients.get(event.getGroup() + "\u0000" + clientId);
+        if (stats != null) {
+            stats.complete(event.getAction(), success, duration, event.getResponseBytes());
+        }
+    }
+
+    private ClientStats clientStats(String group, String clientId) {
+        String key = group + "\u0000" + clientId;
+        return clients.computeIfAbsent(key, k -> new ClientStats(group, clientId));
+    }
+
+    /**
+     * 设备维度的调用统计快照，按调用量倒序返回。
+     */
+    public List<ClientStatsSnapshot> clientSnapshots() {
+        List<ClientStatsSnapshot> snapshots = new ArrayList<>();
+        for (ClientStats stats : clients.values()) {
+            snapshots.add(stats.snapshot());
+        }
+        snapshots.sort(Comparator.comparingLong(ClientStatsSnapshot::getStarted).reversed());
+        return snapshots;
     }
 
     private void appendEvent(RpcCallEvent event) {

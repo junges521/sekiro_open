@@ -31,7 +31,7 @@ public class Bootstrap {
     @Getter
     public static Integer listenPort;
 
-    private static final String IntMessage = "welcome use sekiro framework, for more support please visit our website: https://iinti.cn/";
+    private static final String IntMessage = "sekiro server started";
     public static boolean isLocalDebug;
 
     public static void main(String[] args) throws Exception {

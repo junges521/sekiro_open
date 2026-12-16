@@ -12,11 +12,7 @@ By writing handlers in various programming languages, functionalities can be pub
 
 and business systems can utilize the capabilities of remote nodes through RPC (Remote Procedure Call).
 
-For more detailed information, please refer to the documentation: [http://sekiro.iinti.cn/sekiro-doc/](http://sekiro.iinti.cn/sekiro-doc/)
-
 Sample code for various languages: [https://github.com/yint-tech/sekiro-samples](https://github.com/yint-tech/sekiro-samples)
-
-Installation package download: [iinti sekiro-open download](https://oss.iinti.cn/sekiro/sekiro-open)
 
 ## Sekiro is an RPC Framework
 
@@ -47,22 +43,28 @@ Sekiro's main functionality is: **exposing capabilities from restricted context 
 * Install Maven
 * On Linux/Mac, execute the script: `build_demo_server.sh` to get the output file `target/sekiro-open-demo.zip`
 * Run the script: `bin/sekiro.sh` or `bin/sekiro.bat`
-* Documentation: [http://127.0.0.1:5612/sekiro-doc](http://127.0.0.1:5612/sekiro-doc) (assuming your service is deployed on localhost: `127.0.0.1`)
 
+## Console and Call Monitoring
 
-## Call Monitoring and Docker
+Open `http://127.0.0.1:5612/business/dashboard` for a login-protected console with:
 
-Open `http://127.0.0.1:5612/business/dashboard` for a login-protected console (like the paid edition) with online clients, live RPC calls, per-action success/failure counts, average latency, P95, and full request/response previews.
+* Online client list (group, clientId, remote address, connect time, connected duration)
+* Device call statistics: per-device call count, success/failure, success rate, average latency, P95, last call time, top actions
+* Per-action metrics: success/failure counts, average latency, P95, max latency
+* Recent calls with full request/response previews; click a device row to filter calls by that device
 
-The default dashboard password is `sekiro`. Override it with the environment variable `SEKIRO_DASHBOARD_PASSWORD` or the system property `-Dsekiro.dashboard.password=...`.
+The default dashboard password is `xhs2026`. Override it with the environment variable `SEKIRO_DASHBOARD_PASSWORD` or the system property `-Dsekiro.dashboard.password=...`.
 
 The JSON APIs (cookie auth required) are:
 
 * `GET /business/metrics`: aggregate action metrics
-* `GET /business/rpcEvents`: recent call events and response previews
+* `GET /business/deviceStats`: per-device call statistics (online state, call count, success rate, latency, traffic, top actions)
+* `GET /business/rpcEvents`: recent call events and response previews, supporting `group`, `action`, `clientId`, `search`, `failed`, `limit`
 * `GET /business/clients`: online client list
 * `POST /business/dashboardLogin` with `{"password": "..."}`: login and issue the auth cookie
 * `GET /business/dashboardLogout`: logout and clear the cookie
+
+Any HTTP path other than the sekiro protocol paths (invoke / register / console endpoints) returns 404 and is never forwarded to an external site; visiting `/` redirects to the console.
 
 Build and run the Docker image:
 
@@ -74,23 +76,3 @@ docker run -d --name sekiro-open -p 5612:5612 -v "$PWD/logs:/app/logs" sekiro-op
 Set `SEKIRO_DASHBOARD_PASSWORD` in the container environment to change the dashboard password.
 
 Default invocations are randomized across online clients. `bind_client` and `invoke_key` keep their directed and consistent-routing semantics.
-
-
-## Installation Package
-
-* [iinti sekiro-demo download](https://oss.iinti.cn/sekiro/sekiro-demo)
-
-## Usage Tutorial
-
-* [iinti sekiro quickstart](https://sekiro.iinti.cn/sekiro-doc/01_manual/1.quickstart.html)
-* Sample code for various languages: [https://github.com/yint-tech/sekiro-samples](https://github.com/yint-tech/sekiro-samples)
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=yint-tech/sekiro-open&type=Date)](https://www.star-history.com/#yint-tech/sekiro-open&Date)
-
-## Commercial Service
-
-* [http://sekiro.iinti.cn/sekiro-doc/](http://sekiro.iinti.cn/sekiro-doc/)
-
-Supports authentication, API management, distributed clustering, load balancing, cross-language functionality, and more. Welcome to try and consult~

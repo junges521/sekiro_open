@@ -12,11 +12,7 @@ SEKIRO是一个多语言的、分布式、网络拓扑无关的服务发布平�
 
 业务系统通过RPC的方式使用远端节点的能力。
 
-更多介绍，请参考详细文档： [http://sekiro.iinti.cn/sekiro-doc/](http://sekiro.iinti.cn/sekiro-doc/)
-
 各语言样例代码： [https://github.com/yint-tech/sekiro-samples](https://github.com/yint-tech/sekiro-samples)
-
-安装包下载：[iinti sekiro-open download](https://oss.iinti.cn/sekiro/sekiro-open)
 
 ## Sekiro是一个RPC框架
 
@@ -46,24 +42,30 @@ Sekiro主要提供的功能是： 受限上下文环境下的功能外放，服�
 
 * 安装Java
 * 安装maven
-* Linux/mac下，执行脚本：``build_demo_server.sh``，得到文件``target/sekiro-open-demo.zip``即为产出文件
-* 运行脚本：``bin/sekiro.sh`` 或 ``bin/sekiro.bat``
-* 文档： [http://127.0.0.1:5612/sekiro-doc](http://127.0.0.1:5612/sekiro-doc) 假设你的服务部署在本机：``127.0.0.1``
+* Linux/mac下，执行脚本：`build_demo_server.sh`，得到文件 `target/sekiro-open-demo.zip` 即为产出文件
+* 运行脚本：`bin/sekiro.sh` 或 `bin/sekiro.bat`
 
+## 控制台与调用观测
 
-## 调用观测与 Docker
+访问 `http://127.0.0.1:5612/business/dashboard` 打开控制台（需要登录），支持：
 
-访问 `http://127.0.0.1:5612/business/dashboard` 打开控制台（与商业版一致需要登录），支持在线客户端列表、RPC 调用记录、每个 action 的成功/失败次数、平均耗时、P95 以及完整的请求/返回内容。
+* 在线客户端列表（group、clientId、来源地址、上线时间、已连接时长）
+* 设备调用情况：每台设备的调用量、成功/失败、成功率、平均耗时、P95、最近调用时间、常用 action
+* Action 统计：每个 action 的成功/失败次数、平均耗时、P95、最大耗时
+* 最近调用记录与完整的请求/返回内容，点击设备行可以只看该设备的调用
 
-默认访问密码为 `sekiro`，可通过环境变量 `SEKIRO_DASHBOARD_PASSWORD` 或系统属性 `-Dsekiro.dashboard.password=...` 覆盖。
+默认访问密码为 `xhs2026`，可通过环境变量 `SEKIRO_DASHBOARD_PASSWORD` 或系统属性 `-Dsekiro.dashboard.password=...` 覆盖。
 
 观测接口（需要登录 Cookie）：
 
 * `GET /business/metrics`：action 汇总统计
-* `GET /business/rpcEvents`：最近调用事件和响应预览
+* `GET /business/deviceStats`：设备维度调用统计（在线状态、调用量、成功率、耗时、流量、常用 action）
+* `GET /business/rpcEvents`：最近调用事件和响应预览，支持 `group`、`action`、`clientId`、`search`、`failed`、`limit` 参数
 * `GET /business/clients`：在线客户端列表
 * `POST /business/dashboardLogin`，请求体 `{"password": "..."}`：登录并下发访问 Cookie
 * `GET /business/dashboardLogout`：退出登录并清除 Cookie
+
+除 sekiro 协议路径（invoke / register / 控制台相关接口）外，其他 HTTP 路径一律返回 404，不会转发到任何外部站点；访问根路径 `/` 会直接跳转到控制台。
 
 构建并运行 Docker 镜像：
 
@@ -75,23 +77,3 @@ docker run -d --name sekiro-open -p 5612:5612 -v "$PWD/logs:/app/logs" sekiro-op
 容器内可通过环境变量 `SEKIRO_DASHBOARD_PASSWORD` 修改控制台密码。
 
 默认调用在所有在线 client 中随机分配；`bind_client` 和 `invoke_key` 的定向/一致性路由语义保持不变。
-
-
-## 安装包
-
-* [iinti sekiro-demo download](https://oss.iinti.cn/sekiro/sekiro-demo)
-
-## 使用教程
-
-* [iinti sekiro quickstart](https://sekiro.iinti.cn/sekiro-doc/01_manual/1.quickstart.html)
-* 各语言样例代码： [https://github.com/yint-tech/sekiro-samples](https://github.com/yint-tech/sekiro-samples)
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=yint-tech/sekiro-open&type=Date)](https://www.star-history.com/#yint-tech/sekiro-open&Date)
-
-## 商业版服务
-
-* [http://sekiro.iinti.cn/sekiro-doc/](http://sekiro.iinti.cn/sekiro-doc/)
-
-支持鉴权、API管理、分布式集群、负载均衡、跨语言等功能，欢迎试用咨询~

@@ -20,7 +20,6 @@ public class RpcCallEvent {
     private final String action;
     private final String requestPreview;
 
-    @Setter
     private volatile String clientId;
     @Setter
     private volatile long endedAt;
@@ -42,6 +41,9 @@ public class RpcCallEvent {
     @Getter(AccessLevel.NONE)
     private final AtomicBoolean completionGuard = new AtomicBoolean();
 
+    @Getter(AccessLevel.NONE)
+    private final AtomicBoolean clientAttachGuard = new AtomicBoolean();
+
     public RpcCallEvent(long id, long startedAt, String source, String group, String action, String requestPreview) {
         this.id = id;
         this.startedAt = startedAt;
@@ -53,5 +55,23 @@ public class RpcCallEvent {
 
     public boolean markCompleted() {
         return completionGuard.compareAndSet(false, true);
+    }
+
+    /**
+     * 绑定处理本次调用的设备。同一次调用只绑定一次，避免设备统计被重复计数。
+     */
+    public boolean markClientAttached(String clientId) {
+        if (clientId == null || clientId.trim().isEmpty()) {
+            return false;
+        }
+        if (!clientAttachGuard.compareAndSet(false, true)) {
+            return false;
+        }
+        this.clientId = clientId;
+        return true;
+    }
+
+    public boolean hasClientAttached() {
+        return clientAttachGuard.get();
     }
 }

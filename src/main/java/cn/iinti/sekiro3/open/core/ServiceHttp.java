@@ -1,5 +1,6 @@
 package cn.iinti.sekiro3.open.core;
 
+import cn.iinti.sekiro3.business.api.fastjson.JSONArray;
 import cn.iinti.sekiro3.business.api.fastjson.JSONException;
 import cn.iinti.sekiro3.business.api.fastjson.JSONObject;
 import cn.iinti.sekiro3.business.api.fastjson.parser.Feature;
@@ -14,6 +15,8 @@ import cn.iinti.sekiro3.business.netty.handler.codec.http.websocketx.WebSocketSe
 import cn.iinti.sekiro3.open.core.client.InvokeRecord;
 import cn.iinti.sekiro3.open.core.client.NettyClient;
 import cn.iinti.sekiro3.open.core.client.NettySekiroGroup;
+import cn.iinti.sekiro3.open.core.client.OnlineClient;
+import cn.iinti.sekiro3.open.core.monitor.ClientStatsSnapshot;
 import cn.iinti.sekiro3.open.core.monitor.MonitorAuth;
 import cn.iinti.sekiro3.open.core.monitor.RpcMonitor;
 import cn.iinti.sekiro3.open.framework.trace.Recorder;
@@ -34,9 +37,13 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -108,7 +115,8 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
         String group = NettyUtils.getParam(parameters, "group");
         String clientId = NettyUtils.getParam(parameters, "clientId");
         if (StringUtils.isAnyBlank(group, clientId)) {
-            String errorMessage = "{group} or {clientId} can not be empty!! demo url: ws://sekiro.iinti.cn:5612/register?group=ws-group&clientId=testClient";
+            String errorMessage = "{group} or {clientId} can not be empty!! demo url: ws://127.0.0.1:"
+                    + Bootstrap.getListenPort() + "/register?group=ws-group&clientId=testClient";
             ByteBuf byteBuf = Unpooled.wrappedBuffer(errorMessage.getBytes());
             DefaultFullHttpResponse defaultFullHttpResponse = new DefaultFullHttpResponse(
                     HttpVersion.HTTP_1_1, HttpResponseStatus.BAD_REQUEST, byteBuf);
@@ -170,6 +178,15 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             return;
         }
 
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/deviceStats", "/business-demo/deviceStats")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(collectDeviceStats())))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
         if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/rpcEvents", "/business-demo/rpcEvents")) {
             if (!dashboardAuthorized(req)) {
                 return;
@@ -178,9 +195,10 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             boolean failedOnly = BooleanUtils.toBoolean(NettyUtils.getParam(queryStringDecoder.parameters(), "failed"));
             String group = NettyUtils.getParam(queryStringDecoder.parameters(), "group");
             String action = NettyUtils.getParam(queryStringDecoder.parameters(), "action");
+            String clientId = NettyUtils.getParam(queryStringDecoder.parameters(), "clientId");
             String search = NettyUtils.getParam(queryStringDecoder.parameters(), "search");
             channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(
-                    RpcMonitor.get().events(limit, group, action, search, failedOnly, 0))))
+                    RpcMonitor.get().events(limit, group, action, clientId, search, failedOnly, 0))))
                     .addListener(ChannelFutureListener.CLOSE);
             return;
         }
@@ -282,9 +300,9 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
         channel.writeAndFlush(res).addListener(ChannelFutureListener.CLOSE);
     }
 
-    private List<JSONObject> collectOnlineClients() {
+    private List<OnlineClient> onlineClients() {
         List<String> groups = NettySekiroGroup.groupList();
-        List<JSONObject> result = Collections.synchronizedList(new ArrayList<>());
+        List<OnlineClient> result = Collections.synchronizedList(new ArrayList<>());
         if (groups.isEmpty()) {
             return result;
         }
@@ -303,6 +321,122 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             Thread.currentThread().interrupt();
         }
         return result;
+    }
+
+    private List<JSONObject> collectOnlineClients() {
+        List<JSONObject> result = new ArrayList<>();
+        for (OnlineClient client : onlineClients()) {
+            JSONObject item = new JSONObject(new LinkedHashMap<>());
+            item.put("group", client.getGroup());
+            item.put("clientId", client.getClientId());
+            item.put("remote", client.getRemote());
+            item.put("connectedAt", client.getConnectedAt());
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * 设备调用情况：把在线连接信息与设备维度的调用统计合并，供控制台展示。
+     */
+    private JSONObject collectDeviceStats() {
+        Map<String, OnlineClient> online = new HashMap<>();
+        for (OnlineClient client : onlineClients()) {
+            online.put(deviceKey(client.getGroup(), client.getClientId()), client);
+        }
+
+        List<DeviceRow> rows = new ArrayList<>();
+        Set<String> merged = new HashSet<>();
+        for (ClientStatsSnapshot snapshot : RpcMonitor.get().clientSnapshots()) {
+            String key = deviceKey(snapshot.getGroup(), snapshot.getClientId());
+            merged.add(key);
+            OnlineClient client = online.get(key);
+
+            JSONObject item = new JSONObject(new LinkedHashMap<>());
+            item.put("group", snapshot.getGroup());
+            item.put("clientId", snapshot.getClientId());
+            item.put("started", snapshot.getStarted());
+            item.put("success", snapshot.getSuccess());
+            item.put("failed", snapshot.getFailed());
+            item.put("running", snapshot.getRunning());
+            item.put("avgMs", snapshot.getAvgMs());
+            item.put("maxMs", snapshot.getMaxDuration());
+            item.put("p95Ms", snapshot.getP95Ms());
+            item.put("successRate", snapshot.getSuccessRate());
+            item.put("responseBytes", snapshot.getResponseBytes());
+            item.put("lastAt", snapshot.getLastAt());
+
+            JSONArray actions = new JSONArray();
+            for (ClientStatsSnapshot.ActionCount count : snapshot.getActions()) {
+                JSONObject actionItem = new JSONObject(new LinkedHashMap<>());
+                actionItem.put("action", count.getAction());
+                actionItem.put("started", count.getStarted());
+                actionItem.put("success", count.getSuccess());
+                actionItem.put("failed", count.getFailed());
+                actions.add(actionItem);
+            }
+            item.put("actions", actions);
+            item.put("online", client != null);
+            item.put("remote", client == null ? null : client.getRemote());
+            item.put("connectedAt", client == null ? 0L : client.getConnectedAt());
+            rows.add(new DeviceRow(item, client != null, snapshot.getStarted()));
+        }
+
+        // 在线但是还没有产生过调用的设备
+        for (Map.Entry<String, OnlineClient> entry : online.entrySet()) {
+            if (merged.contains(entry.getKey())) {
+                continue;
+            }
+            OnlineClient client = entry.getValue();
+            JSONObject item = new JSONObject(new LinkedHashMap<>());
+            item.put("group", client.getGroup());
+            item.put("clientId", client.getClientId());
+            item.put("started", 0L);
+            item.put("success", 0L);
+            item.put("failed", 0L);
+            item.put("running", 0L);
+            item.put("avgMs", 0D);
+            item.put("maxMs", 0L);
+            item.put("p95Ms", 0D);
+            item.put("successRate", 0D);
+            item.put("responseBytes", 0L);
+            item.put("lastAt", 0L);
+            item.put("actions", new JSONArray());
+            item.put("online", true);
+            item.put("remote", client.getRemote());
+            item.put("connectedAt", client.getConnectedAt());
+            rows.add(new DeviceRow(item, true, 0L));
+        }
+
+        // 在线设备优先，其次按调用量倒序
+        rows.sort(Comparator.comparing((DeviceRow row) -> !row.online)
+                .thenComparing(Comparator.comparingLong((DeviceRow row) -> row.started).reversed()));
+
+        JSONArray devices = new JSONArray();
+        for (DeviceRow row : rows) {
+            devices.add(row.item);
+        }
+
+        JSONObject root = new JSONObject(new LinkedHashMap<>());
+        root.put("devices", devices);
+        root.put("updatedAt", System.currentTimeMillis());
+        return root;
+    }
+
+    private static String deviceKey(String group, String clientId) {
+        return group + "\u0000" + clientId;
+    }
+
+    private static final class DeviceRow {
+        private final JSONObject item;
+        private final boolean online;
+        private final long started;
+
+        private DeviceRow(JSONObject item, boolean online, long started) {
+            this.item = item;
+            this.online = online;
+            this.started = started;
+        }
     }
 
     private DefaultFullHttpResponse buildDashboardResponse() {

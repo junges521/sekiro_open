@@ -27,10 +27,10 @@ public class DefaultHtmlHttpResponse extends DefaultFullHttpResponse {
             "</head>\n" +
             "<body>\n" +
             "<h1>\n" +
-            "    the Sekiro http server can not recognize you request,please contact you website admin\n" +
+            "    the server can not recognize your request\n" +
             "</h1>\n" +
             "<h2>\n" +
-            "    Sekiro 服务器不识别你的请求，请联系管理员或者Sekiro作者\n" +
+            "    服务器无法识别该请求\n" +
             "</h2>\n" +
             "</body>\n" +
             "</html>";

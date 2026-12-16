@@ -297,19 +297,19 @@ public class NettySekiroGroup {
         });
     }
 
-    public void onlineClients(ValueCallback<List<JSONObject>> valueCallback) {
+    public void onlineClients(ValueCallback<List<OnlineClient>> valueCallback) {
         safeDo(() -> {
-            List<JSONObject> ret = new ArrayList<>();
+            List<OnlineClient> ret = new ArrayList<>();
             for (NettyClient nettyClient : clientList) {
                 if (nettyClient.isDown()) {
                     continue;
                 }
-                JSONObject item = new JSONObject(new LinkedHashMap<>());
-                item.put("group", sekiroGroup);
-                item.put("clientId", nettyClient.getClientId());
-                item.put("remote", String.valueOf(nettyClient.getChannel().remoteAddress()));
-                item.put("connectedAt", nettyClient.getRegisterTime());
-                ret.add(item);
+                ret.add(new OnlineClient(
+                        sekiroGroup,
+                        nettyClient.getClientId(),
+                        String.valueOf(nettyClient.getChannel().remoteAddress()),
+                        nettyClient.getRegisterTime()
+                ));
             }
             ValueCallback.success(valueCallback, ret);
         });

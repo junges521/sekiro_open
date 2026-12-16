@@ -70,6 +70,6 @@ public final class MonitorAuth {
         if (StringUtils.isNotBlank(fromEnv)) {
             return fromEnv;
         }
-        return "sekiro";
+        return "xhs2026";
     }
 }

@@ -257,7 +257,7 @@
         .login-mask {
             position: fixed;
             inset: 0;
-            background: rgba(23, 33, 43, 0.55);
+            background: var(--background);
             display: grid;
             place-items: center;
             z-index: 20;
@@ -320,6 +320,61 @@
             font-size: 12px;
         }
 
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 32px;
+            padding: 0 10px;
+            border: 1px solid var(--blue);
+            border-radius: var(--radius);
+            background: #e9f2fc;
+            color: var(--blue);
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .chip[hidden] {
+            display: none;
+        }
+
+        .device-row {
+            cursor: pointer;
+        }
+
+        .device-row:hover {
+            background: #f7fafc;
+        }
+
+        .device-row.active {
+            background: #f2f8ff;
+        }
+
+        .rate {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+
+        .rate-bar {
+            width: 44px;
+            height: 6px;
+            border-radius: 3px;
+            background: #e9eef3;
+            overflow: hidden;
+        }
+
+        .rate-bar i {
+            display: block;
+            height: 100%;
+            background: var(--green);
+        }
+
+        .rate-bar i.bad {
+            background: var(--red);
+        }
+
         @media (max-width: 900px) {
             .layout { padding: 14px 12px 20px; }
             .topbar { align-items: flex-start; flex-direction: column; }
@@ -338,12 +393,10 @@
 <body>
 <div class="login-mask" id="loginMask">
     <form class="login-card" id="loginForm">
-        <div class="brand-mark login-mark">S</div>
-        <h2>Sekiro 控制台</h2>
-        <p>请输入访问密码登录</p>
-        <input id="loginPassword" type="password" placeholder="访问密码" autocomplete="current-password" required>
-        <div class="login-error" id="loginError" hidden>密码错误，请重试</div>
-        <button type="submit" id="loginButton">登 录</button>
+        <h2>控制台登录</h2>
+        <input id="loginPassword" type="password" placeholder="密码" autocomplete="current-password" required>
+        <div class="login-error" id="loginError" hidden></div>
+        <button type="submit" id="loginButton">登录</button>
     </form>
 </div>
 
@@ -368,6 +421,7 @@
                 <option value="STREAMING">流式</option>
             </select>
             <input id="searchInput" class="search" type="search" placeholder="搜索参数 / 响应" aria-label="搜索调用内容">
+            <span class="chip" id="clientChip" hidden title="点击清除设备筛选"></span>
             <label class="toggle"><input id="autoRefresh" type="checkbox" checked> 自动刷新</label>
             <button id="refreshButton" type="button">刷新</button>
             <button id="clearButton" type="button">清空</button>
@@ -381,6 +435,8 @@
         <div class="stat"><div class="stat-label">成功</div><div class="stat-value" id="success">0</div></div>
         <div class="stat"><div class="stat-label">失败</div><div class="stat-value" id="failed">0</div></div>
         <div class="stat"><div class="stat-label">在线客户端</div><div class="stat-value" id="clientCount">0</div></div>
+        <div class="stat"><div class="stat-label">设备 在线/总计</div><div class="stat-value" id="deviceCount">0 / 0</div></div>
+        <div class="stat"><div class="stat-label">成功率</div><div class="stat-value" id="successRate">--</div></div>
         <div class="stat"><div class="stat-label">Action 数</div><div class="stat-value" id="actionCount">0</div></div>
     </section>
 
@@ -401,6 +457,33 @@
                 </tr>
                 </thead>
                 <tbody id="clientRows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="设备调用情况">
+        <div class="panel-head">
+            <div class="panel-title">设备调用情况</div>
+            <div class="panel-meta" id="deviceMeta">--</div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th style="width:13%">Group</th>
+                    <th style="width:17%">Client</th>
+                    <th style="width:7%">状态</th>
+                    <th class="num" style="width:7%">调用</th>
+                    <th class="num" style="width:7%">成功</th>
+                    <th class="num" style="width:7%">失败</th>
+                    <th class="num" style="width:10%">成功率</th>
+                    <th class="num" style="width:8%">平均</th>
+                    <th class="num" style="width:8%">P95</th>
+                    <th style="width:8%">最近调用</th>
+                    <th style="width:8%">常用 Action</th>
+                </tr>
+                </thead>
+                <tbody id="deviceRows"></tbody>
             </table>
         </div>
     </section>
@@ -469,13 +552,15 @@
     const metricsUrl = basePath + '/metrics';
     const eventsUrl = basePath + '/rpcEvents';
     const clientsUrl = basePath + '/clients';
+    const deviceUrl = basePath + '/deviceStats';
     const loginUrl = basePath + '/dashboardLogin';
     const logoutUrl = basePath + '/dashboardLogout';
 
     const element = id => document.getElementById(id);
     const state = {
-        metrics: null, events: [], clients: [],
+        metrics: null, events: [], clients: [], devices: [],
         selectedId: null, refreshTimer: null,
+        clientFilter: null,
         online: true, authed: false
     };
 
@@ -539,6 +624,12 @@
         element('success').textContent = summary.success ?? 0;
         element('failed').textContent = summary.failed ?? 0;
         element('clientCount').textContent = state.clients.length;
+        const onlineDevices = state.devices.filter(item => item.online).length;
+        element('deviceCount').textContent = onlineDevices + ' / ' + state.devices.length;
+        const completed = (summary.success || 0) + (summary.failed || 0);
+        element('successRate').textContent = completed
+            ? ((summary.success * 100) / completed).toFixed(1) + '%'
+            : '--';
         element('actionCount').textContent = summary.actionCount ?? 0;
         element('metricsMeta').textContent = state.online
             ? '更新于 ' + formatTime(summary.updatedAt || Date.now())
@@ -546,7 +637,7 @@
         element('metricsMeta').classList.toggle('offline', !state.online);
     }
 
-    function filterRows(rows, textGetter) {
+    function filterRows(rows, textGetter, useClientFilter) {
         const group = element('groupFilter').value;
         const action = element('actionFilter').value;
         const status = element('statusFilter').value;
@@ -555,6 +646,9 @@
             if (group && item.group !== group) return false;
             if (action && item.action !== action) return false;
             if (status && status !== (item.status || 'RUNNING')) return false;
+            if (useClientFilter && state.clientFilter
+                && (item.clientId !== state.clientFilter.clientId
+                    || item.group !== state.clientFilter.group)) return false;
             return !search || textGetter(item).toLowerCase().includes(search);
         });
     }
@@ -568,6 +662,61 @@
                 <td>${formatTime(item.connectedAt)}</td>
                 <td class="num">${formatDuration(item.connectedAt ? Date.now() - item.connectedAt : -1)}</td>
             </tr>`).join('') || '<tr><td colspan="5" class="empty">暂无在线客户端</td></tr>';
+    }
+
+    function topActions(item) {
+        return (item.actions || []).slice(0, 2)
+            .map(action => action.action + '(' + action.started + ')').join(', ');
+    }
+
+    function renderClientChip() {
+        const chip = element('clientChip');
+        if (!state.clientFilter) {
+            chip.hidden = true;
+            chip.textContent = '';
+            return;
+        }
+        chip.hidden = false;
+        chip.textContent = '设备: ' + state.clientFilter.clientId + ' ✕';
+    }
+
+    function renderDevices() {
+        const group = element('groupFilter').value;
+        const search = element('searchInput').value.trim().toLowerCase();
+        const rows = state.devices.filter(item => {
+            if (group && item.group !== group) return false;
+            if (!search) return true;
+            return [item.group, item.clientId, topActions(item)].join(' ').toLowerCase().includes(search);
+        });
+        const onlineCount = state.devices.filter(item => item.online).length;
+        element('deviceMeta').textContent = '在线 ' + onlineCount + ' / 共 ' + state.devices.length
+            + ' 台 · 点击设备可筛选调用记录';
+        element('deviceRows').innerHTML = rows.map(item => {
+            const rate = Math.round((item.successRate || 0) * 10) / 10;
+            const active = state.clientFilter
+                && state.clientFilter.group === item.group
+                && state.clientFilter.clientId === item.clientId;
+            const actionsText = topActions(item);
+            return `
+            <tr class="device-row${active ? ' active' : ''}" data-group="${escapeHtml(item.group)}" data-client="${escapeHtml(item.clientId)}" tabindex="0">
+                <td title="${escapeHtml(item.group)}">${escapeHtml(item.group)}</td>
+                <td title="${escapeHtml(item.clientId)}">${escapeHtml(item.clientId)}</td>
+                <td><span class="status ${item.online ? 'success' : 'failed'}">${item.online ? '在线' : '离线'}</span></td>
+                <td class="num">${item.started ?? 0}</td>
+                <td class="num">${item.success ?? 0}</td>
+                <td class="num">${item.failed ?? 0}</td>
+                <td class="num">
+                    <div class="rate">
+                        <div class="rate-bar"><i class="${rate < 90 ? 'bad' : ''}" style="width:${Math.min(100, rate)}%"></i></div>
+                        <span>${rate}%</span>
+                    </div>
+                </td>
+                <td class="num">${formatDuration(item.avgMs ?? 0)}</td>
+                <td class="num">${formatDuration(item.p95Ms ?? 0)}</td>
+                <td>${formatTime(item.lastAt)}</td>
+                <td title="${escapeHtml(actionsText)}">${escapeHtml(actionsText) || '--'}</td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="11" class="empty">暂无设备调用数据</td></tr>';
     }
 
     function renderActions() {
@@ -590,7 +739,7 @@
     function renderEvents() {
         const rows = filterRows(state.events, item =>
             [item.group, item.action, item.clientId, item.requestPreview, item.responsePreview, item.error]
-                .map(value => value || '').join(' '));
+                .map(value => value || '').join(' '), true);
         element('eventMeta').textContent = rows.length + ' / ' + state.events.length + ' 条';
         element('eventRows').innerHTML = rows.map(item => {
             const responseText = item.responsePreview || item.error || '';
@@ -653,6 +802,8 @@
         renderStats();
         renderFilters();
         renderClients();
+        renderDevices();
+        renderClientChip();
         renderActions();
         renderEvents();
         renderDetail();
@@ -683,14 +834,16 @@
     async function refresh() {
         if (!state.authed) return;
         try {
-            const [metricRes, eventRes, clientRes] = await Promise.all([
+            const [metricRes, eventRes, clientRes, deviceRes] = await Promise.all([
                 requestJson(metricsUrl),
                 requestJson(eventsUrl + '?limit=300'),
-                requestJson(clientsUrl)
+                requestJson(clientsUrl),
+                requestJson(deviceUrl)
             ]);
             state.metrics = metricRes.data;
             state.events = eventRes.data.events || [];
             state.clients = clientRes.data || [];
+            state.devices = deviceRes.data.devices || [];
             state.online = true;
             keepSelection();
             render();
@@ -746,7 +899,7 @@
         } catch (_) {
             // still force re-login locally even if the request fails
         }
-        showLogin('已退出登录');
+        showLogin();
     });
     element('loginForm').addEventListener('submit', async event => {
         event.preventDefault();
@@ -778,14 +931,38 @@
             button.disabled = false;
         }
     });
+    function toggleDeviceFilter(group, clientId) {
+        const same = state.clientFilter
+            && state.clientFilter.group === group
+            && state.clientFilter.clientId === clientId;
+        state.clientFilter = same ? null : { group, clientId };
+        render();
+    }
+
     document.addEventListener('click', event => {
+        if (event.target.closest('#clientChip')) {
+            state.clientFilter = null;
+            render();
+            return;
+        }
+        const deviceRow = event.target.closest('.device-row');
+        if (deviceRow) {
+            toggleDeviceFilter(deviceRow.dataset.group, deviceRow.dataset.client);
+            return;
+        }
         const row = event.target.closest('.event-row');
         if (!row) return;
         state.selectedId = row.dataset.id;
         render();
     });
     document.addEventListener('keydown', event => {
-        if ((event.key !== 'Enter' && event.key !== ' ') || !event.target.matches('.event-row')) return;
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target.matches('.device-row')) {
+            event.preventDefault();
+            toggleDeviceFilter(event.target.dataset.group, event.target.dataset.client);
+            return;
+        }
+        if (!event.target.matches('.event-row')) return;
         event.preventDefault();
         state.selectedId = event.target.dataset.id;
         render();

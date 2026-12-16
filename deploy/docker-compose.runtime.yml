@@ -7,6 +7,6 @@ services:
       - "5612:5612"
     environment:
       TZ: Asia/Shanghai
-      SEKIRO_DASHBOARD_PASSWORD: sekiro-open-211
+      SEKIRO_DASHBOARD_PASSWORD: xhs2026
     volumes:
       - ./logs:/app/logs

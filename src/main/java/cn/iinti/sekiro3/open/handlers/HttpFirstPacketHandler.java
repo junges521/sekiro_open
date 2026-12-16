@@ -1,21 +1,13 @@
 package cn.iinti.sekiro3.open.handlers;
 
-import cn.iinti.sekiro3.business.netty.bootstrap.Bootstrap;
 import cn.iinti.sekiro3.business.netty.channel.ChannelFutureListener;
 import cn.iinti.sekiro3.business.netty.channel.ChannelHandlerContext;
 import cn.iinti.sekiro3.business.netty.channel.ChannelInboundHandlerAdapter;
-import cn.iinti.sekiro3.business.netty.channel.ChannelInitializer;
-import cn.iinti.sekiro3.business.netty.channel.nio.NioEventLoopGroup;
-import cn.iinti.sekiro3.business.netty.channel.socket.SocketChannel;
-import cn.iinti.sekiro3.business.netty.channel.socket.nio.NioSocketChannel;
 import cn.iinti.sekiro3.business.netty.handler.codec.http.*;
 import cn.iinti.sekiro3.business.netty.util.ReferenceCountUtil;
-import cn.iinti.sekiro3.business.netty.util.concurrent.DefaultThreadFactory;
-import cn.iinti.sekiro3.business.netty.util.internal.ThrowableUtil;
 import cn.iinti.sekiro3.open.core.Session;
 import cn.iinti.sekiro3.open.framework.trace.Recorder;
 import cn.iinti.sekiro3.open.core.ServiceHttp;
-import cn.iinti.sekiro3.open.utils.IpAndPort;
 import cn.iinti.sekiro3.open.utils.NettyUtils;
 
 import java.util.ArrayDeque;
@@ -25,17 +17,9 @@ import java.util.Queue;
 public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
     private Queue<HttpObject> httpObjects;
 
-    private static final NioEventLoopGroup proxyWorkerGroup =
-            new NioEventLoopGroup(Runtime.getRuntime().availableProcessors() * 3, new DefaultThreadFactory("proxy-worker"));
-
-    private ChannelHandlerContext ctx;
-    private Session session;
-
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
-        this.ctx = ctx;
-        this.session = Session.get(ctx.channel());
-        Recorder recorder = session.getRecorder();
+        Recorder recorder = Session.get(ctx.channel()).getRecorder();
         HttpRequest httpRequest;
         if (msg instanceof HttpRequest) {
             if (httpObjects != null) {
@@ -72,19 +56,24 @@ public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
             return;
         }
 
-        if (session.getProxyTarget() == null) {
-            httpRequest.headers().add("sekiro-demo", "true");
-            if (uriPath.startsWith("/sekiro-doc")) {
-                httpRequest.headers().set(HttpHeaders.Names.HOST, "sekiro.iinti.cn");
-                session.setProxyTarget(new IpAndPort("sekiro.iinti.cn", 5612));
-            } else {
-                httpRequest.headers().set(HttpHeaders.Names.HOST, "iinti.cn");
-                session.setProxyTarget(new IpAndPort("iinti.cn", 80));
-            }
-            httpRequest.headers().set(HttpHeaders.Names.CONNECTION, HttpHeaders.Values.CLOSE);
+        // 非 sekiro 协议路径：不向任何外部站点转发
+        for (HttpObject httpObject : httpObjects) {
+            ReferenceCountUtil.release(httpObject);
+        }
+        httpObjects = null;
+
+        if ("/".equals(uriPath) || "/index.html".equalsIgnoreCase(uriPath)) {
+            // 根路径直接跳转到控制台
+            recorder.recordEvent("redirect root request to dashboard");
+            DefaultFullHttpResponse redirect = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.FOUND);
+            redirect.headers().set(HttpHeaders.Names.LOCATION, "/business/dashboard");
+            redirect.headers().set(HttpHeaders.Names.CONTENT_LENGTH, 0);
+            ctx.channel().writeAndFlush(redirect).addListener(ChannelFutureListener.CLOSE);
+            return;
         }
 
-        connectUpstream();
+        recorder.recordEvent("reject non sekiro request: " + uriPath);
+        NettyUtils.httpResponseText(ctx.channel(), HttpResponseStatus.NOT_FOUND, "404 not found");
     }
 
     private final String[] sekiroHttpRequestPrefix = new String[]{
@@ -94,6 +83,7 @@ public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
             "/business-demo/dashboard", "/business-demo/metrics", "/business-demo/rpcEvents",
             "/business/dashboardLogin", "/business/dashboardLogout", "/business/clients",
             "/business-demo/dashboardLogin", "/business-demo/dashboardLogout", "/business-demo/clients",
+            "/business/deviceStats", "/business-demo/deviceStats",
     };
 
     //////// 下面两种场景，是需要在netty端聚合为http请求，并且在http端处理 ////
@@ -110,38 +100,6 @@ public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
             return false;
         }
         return Arrays.stream(sekiroWebSocketRequestPrefix).anyMatch(s -> s.equalsIgnoreCase(uriPath));
-    }
-
-    private void connectUpstream() {
-        Bootstrap bootstrap = new Bootstrap().group(proxyWorkerGroup)
-                .channelFactory(NioSocketChannel::new)
-                .handler(new ChannelInitializer<SocketChannel>() {
-
-                    @Override
-                    protected void initChannel(SocketChannel ch) {
-                        ch.pipeline().addLast(new HttpClientCodec());
-                    }
-                });
-        IpAndPort proxyTarget = session.getProxyTarget();
-        bootstrap.connect(proxyTarget.getIp(), proxyTarget.getPort())
-                .addListener((ChannelFutureListener) future -> {
-                    if (!future.isSuccess()) {
-                        session.getRecorder().recordEvent(() -> "connect upstream failed", future.cause());
-                        NettyUtils.httpResponseText(ctx.channel(), HttpResponseStatus.BAD_GATEWAY, ThrowableUtil.stackTraceToString(future.cause()));
-                        return;
-                    }
-
-                    if (!ctx.channel().isActive()) {
-                        future.channel().close();
-                        return;
-                    }
-
-                    session.onUpstreamChannel(future.channel());
-                    session.replay();
-
-                    ctx.pipeline().remove(HttpFirstPacketHandler.class);
-                });
-
     }
 
     private String resolveURIPath(HttpRequest httpRequest) {
