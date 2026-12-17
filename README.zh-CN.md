@@ -71,24 +71,28 @@ Sekiro主要提供的功能是： 受限上下文环境下的功能外放，服�
 
 一次调用会被归为四类之一（顶部指标、Action 统计、设备调用情况、调用记录都按此统计）：
 
-* **成功（有效成功）**：同时满足 `status = 0` + 响应 JSON 顶层 `ok = true` + 未命中风控
-* **风控**：返回内容命中风控规则（优先级最高）
-* **无效成功**：`status = 0` 但不满足有效成功条件——响应里没有 `ok` 字段，或 `ok` 不为 true，且未命中风控
+* **成功（有效成功）**：同时满足 `status = 0` + 业务结果 `ok = true` + `risked = false`
+* **风控**：设备上报 `risked = true`；设备没有上报 `risked` 时，返回内容命中风控关键字/正则也算风控
+* **无效成功**：`status = 0` 但不满足有效成功条件——业务结果里没有 `ok` 字段，或 `ok` 不为 true，且未命中风控
 * **失败**：`status != 0`，或超时、无设备、上游断连等传输层失败
 
 成功率 = 成功 /（成功 + 失败 + 风控 + 无效成功）。
 
-判定是**严格**的：响应不是 JSON、或者 JSON 顶层没有 `ok` 字段，一律记为「无效成功」。设备只返回 `status + data` 时不会被计为有效成功，需要设备侧补上 `ok` 字段。
+`ok` 与 `risked` 的取值位置：设备一般把业务结果序列化成 JSON 放在响应的 `data` 字段里（形如 `{"status":0,"data":"{\"ok\":true,\"risked\":false,...}"}`），因此优先从 `data` 的业务 JSON 中读取，取不到再回退到响应顶层。
+
+判定是**严格**的：响应不是 JSON、或者业务结果里没有 `ok` 字段，一律记为「无效成功」。
 
 ## 风控判定
 
 控制台会根据**调用返回的内容**判断本次调用是否被目标侧风控拦截，命中记为「风控」，不计入成功，也不计入失败。
 
-* 关键字（忽略大小写的子串匹配）：系统属性 `-Dsekiro.risk.keywords` 或环境变量 `SEKIRO_RISK_KEYWORDS`，英文逗号分隔。未配置时使用内置默认关键字（风控、人机验证、验证码、访问过于频繁、账号异常、captcha、rate limit、access denied 等）
+* 设备在业务结果里上报 `risked = true` 时直接判定为风控（`device:risked`）
+* 设备没有上报 `risked` 时，才用下面的关键字/正则规则兜底
+* 关键字（忽略大小写的子串匹配）：系统属性 `-Dsekiro.risk.keywords` 或环境变量 `SEKIRO_RISK_KEYWORDS`，英文逗号分隔。未配置时使用内置默认关键字（风控、人机验证、安全验证、访问过于频繁、账号异常、captcha、rate limit、access denied 等，共 25 个）
 * 正则（忽略大小写）：系统属性 `-Dsekiro.risk.regex` 或环境变量 `SEKIRO_RISK_REGEX`，英文逗号分隔
 * 显式配置为空字符串表示关闭对应规则；配置了关键字时将**替换**内置默认值
 
-命中记录会在调用详情的元数据里给出具体规则（`keyword:xxx` 或 `regex:xxx`），`GET /business/metrics` 的 `riskRules` 字段会返回当前生效的规则。
+命中记录会在调用详情的元数据里给出具体规则（`device:risked`、`keyword:xxx` 或 `regex:xxx`），`GET /business/metrics` 的 `riskRules` 字段会返回当前生效的规则。
 
 构建并运行 Docker 镜像：
 

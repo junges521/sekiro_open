@@ -798,6 +798,7 @@
         payload += '\n\n元数据：' + JSON.stringify({
             status: selected.responseStatus,
             ok: selected.responseOk ?? null,
+            risked: selected.responseRisked ?? null,
             risk: selected.riskReason || null,
             responseType: selected.responseType,
             responseBytes: selected.responseBytes,

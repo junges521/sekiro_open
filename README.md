@@ -70,24 +70,28 @@ Any HTTP path other than the sekiro protocol paths (invoke / register / console 
 
 Every call is classified into one of four outcomes (used by the top metrics, action stats, device stats and the call list):
 
-* **Success (valid success)**: `status = 0` AND top-level `ok = true` in the response JSON AND no risk hit
-* **Risk**: the returned content matched a risk-control rule (highest priority)
-* **Invalid success**: `status = 0` but the valid-success conditions are not met — the response has no `ok` field, or `ok` is not true, and no risk hit
+* **Success (valid success)**: `status = 0` AND business result `ok = true` AND `risked = false`
+* **Risk**: the device reports `risked = true`; when the device does not report `risked`, a keyword/regex risk rule hit also counts
+* **Invalid success**: `status = 0` but the valid-success conditions are not met — the business result has no `ok` field, or `ok` is not true, and no risk hit
 * **Failed**: `status != 0`, or transport-level failures such as timeout, no device, upstream disconnect
 
 Success rate = success / (success + failed + risk + invalid).
 
-The check is **strict**: a non-JSON response, or a JSON response without a top-level `ok` field, is recorded as "invalid success". A device that only returns `status + data` will not be counted as a valid success until it also returns `ok`.
+Where `ok` and `risked` are read from: devices usually serialize the business result as JSON into the response `data` field (`{"status":0,"data":"{\"ok\":true,\"risked\":false,...}"}`), so they are read from the business JSON inside `data` first, falling back to the top level of the response.
+
+The check is **strict**: a non-JSON response, or a business result without an `ok` field, is recorded as "invalid success".
 
 ## Risk-control detection
 
 The console inspects the **returned content** to decide whether the call was intercepted by risk control. A risk hit is recorded as "risk" and counted neither as success nor as failure.
 
+* A device reporting `risked = true` in its business result is classified as risk directly (`device:risked`)
+* Only when the device does not report `risked` do the keyword/regex rules below apply
 * Keywords (case-insensitive substring): system property `-Dsekiro.risk.keywords` or environment variable `SEKIRO_RISK_KEYWORDS`, comma separated. Without configuration a built-in default list is used (risk control, captcha, too many requests, rate limit, access denied, etc.)
 * Regex (case-insensitive): system property `-Dsekiro.risk.regex` or environment variable `SEKIRO_RISK_REGEX`, comma separated
 * An explicitly empty value disables the corresponding rule; configured keywords **replace** the built-in defaults
 
-The matched rule (`keyword:xxx` or `regex:xxx`) is shown in the call detail metadata, and `GET /business/metrics` exposes the active rules in its `riskRules` field.
+The matched rule (`device:risked`, `keyword:xxx` or `regex:xxx`) is shown in the call detail metadata, and `GET /business/metrics` exposes the active rules in its `riskRules` field.
 
 Build and run the Docker image:
 

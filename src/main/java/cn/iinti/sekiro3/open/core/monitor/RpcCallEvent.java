@@ -44,10 +44,15 @@ public class RpcCallEvent {
     private volatile String error;
     private volatile String riskReason;
     /**
-     * 响应 JSON 顶层 ok 字段，null 表示响应里没有该字段。
+     * 业务结果里的 ok 字段（优先取 data 的业务 JSON，回退响应顶层），null 表示响应里没有该字段。
      */
     @Setter
     private volatile Boolean responseOk;
+    /**
+     * 设备上报的风控标记（业务结果里的 risked 字段），null 表示设备没有上报。
+     */
+    @Setter
+    private volatile Boolean responseRisked;
 
     @Getter(AccessLevel.NONE)
     private final AtomicBoolean completionGuard = new AtomicBoolean();

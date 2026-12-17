@@ -93,8 +93,7 @@ public final class RpcMonitor {
         event.setResponseStatus(status);
         event.setResponsePreview(truncate(responsePreview));
         setClient(event, clientId);
-        detectRisk(event, responsePreview);
-        event.setResponseOk(parseOk(responsePreview));
+        applyOutcome(event, responsePreview);
         INSTANCE.completeEvent(event, status == 0, duration);
     }
 
@@ -109,14 +108,14 @@ public final class RpcMonitor {
         event.setResponsePreview(truncate(error));
         event.setError(error);
         setClient(event, clientId);
-        detectRisk(event, error);
+        detectRiskByKeyword(event, error);
         INSTANCE.completeEvent(event, false, duration);
     }
 
     /**
-     * 根据返回内容做风控判定，命中则记录第一条命中的规则。
+     * 根据返回内容做关键字风控判定（仅在设备没有上报 risked 时兜底使用）。
      */
-    private static void detectRisk(RpcCallEvent event, String text) {
+    private static void detectRiskByKeyword(RpcCallEvent event, String text) {
         if (event.hasRisk()) {
             return;
         }
@@ -160,38 +159,98 @@ public final class RpcMonitor {
     }
 
     /**
-     * 读取响应 JSON 顶层的 ok 字段，缺失或无法解析时返回 null（严格模式下不算有效成功）。
+     * 解析本次调用的业务判定字段：
+     * <p>
+     * 设备通常把业务结果序列化成 JSON 放在响应的 data 字段里（{@code {"status":0,"data":"{\"ok\":true,\"risked\":false}"}}），
+     * 因此 ok / risked 优先从 data 的业务 JSON 中读取，取不到再回退到响应顶层。
+     * <p>
+     * 风控判定以设备上报的 risked 为准；设备没有上报时才用关键字/正则兜底。
      */
-    private static Boolean parseOk(String text) {
+    private static void applyOutcome(RpcCallEvent event, String text) {
+        JSONObject outer = parseJsonObject(text);
+        if (outer == null) {
+            // 分段返回时，完整报文在累积的预览里
+            outer = parseJsonObject(event.getResponsePreview());
+        }
+        JSONObject business = resolveBusinessJson(outer);
+
+        Boolean ok = readFlag(business, "ok");
+        if (ok == null) {
+            ok = readFlag(outer, "ok");
+        }
+        Boolean risked = readFlag(business, "risked");
+        if (risked == null) {
+            risked = readFlag(outer, "risked");
+        }
+
+        event.setResponseOk(ok);
+        event.setResponseRisked(risked);
+
+        if (Boolean.TRUE.equals(risked)) {
+            event.markRisk("device:risked");
+        } else if (risked == null) {
+            detectRiskByKeyword(event, text);
+            if (!event.hasRisk()) {
+                detectRiskByKeyword(event, event.getResponsePreview());
+            }
+        }
+    }
+
+    private static JSONObject parseJsonObject(String text) {
         if (StringUtils.isBlank(text)) {
             return null;
         }
         try {
-            JSONObject json = JSONObject.parseObject(text);
-            if (json == null) {
-                return null;
-            }
-            Object value = json.get("ok");
-            if (value instanceof Boolean) {
-                return (Boolean) value;
-            }
-            if (value instanceof String) {
-                String flag = ((String) value).trim();
-                if ("true".equalsIgnoreCase(flag)) {
-                    return Boolean.TRUE;
-                }
-                if ("false".equalsIgnoreCase(flag)) {
-                    return Boolean.FALSE;
-                }
-                return null;
-            }
-            if (value instanceof Number) {
-                return ((Number) value).intValue() != 0;
-            }
-            return null;
+            return JSONObject.parseObject(text);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * 取 data 里的业务 JSON（可能是 JSON 字符串，也可能是嵌套对象），拿不到就返回外层对象。
+     */
+    private static JSONObject resolveBusinessJson(JSONObject outer) {
+        if (outer == null) {
+            return null;
+        }
+        Object data = outer.get("data");
+        if (data instanceof String) {
+            JSONObject inner = parseJsonObject((String) data);
+            if (inner != null) {
+                return inner;
+            }
+        } else if (data instanceof JSONObject) {
+            return (JSONObject) data;
+        }
+        return outer;
+    }
+
+    /**
+     * 读取布尔字段，缺失或类型无法识别时返回 null。
+     */
+    private static Boolean readFlag(JSONObject json, String key) {
+        if (json == null) {
+            return null;
+        }
+        Object value = json.get(key);
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value instanceof String) {
+            String flag = ((String) value).trim();
+            if ("true".equalsIgnoreCase(flag)) {
+                return Boolean.TRUE;
+            }
+            if ("false".equalsIgnoreCase(flag)) {
+                return Boolean.FALSE;
+            }
+            return null;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).intValue() != 0;
+        }
+        return null;
     }
 
     public static void packetReceived(RpcCallEvent event, SekiroPacket packet, boolean finalPacket) {
@@ -200,7 +259,6 @@ public final class RpcMonitor {
         }
         String contentType = packet.getHeader(Constants.PAYLOAD_CONTENT_TYPE.PAYLOAD_CONTENT_TYPE);
         String text = decodePayload(event, packet, contentType);
-        detectRisk(event, text);
         event.setResponseType(contentType);
         event.setResponseBytes(event.getResponseBytes() + (packet.getData() == null ? 0 : packet.getData().length));
         event.setResponsePreview(appendPreview(event.getResponsePreview(), text));
@@ -218,6 +276,10 @@ public final class RpcMonitor {
         Integer status = parseStatus(packet.getHeader(Constants.REVERSED_WORDS.RESPONSE_STATUS));
         if (status == null && isJson(contentType)) {
             status = parseJsonStatus(text);
+            if (status == null) {
+                // 分段返回时，单包文本不完整，回退到累积的完整预览
+                status = parseJsonStatus(event.getResponsePreview());
+            }
         }
         if (status == null) {
             status = 0;
@@ -228,13 +290,7 @@ public final class RpcMonitor {
         event.setDurationMs(duration);
         event.setResponseStatus(status);
         setClient(event, packet.getHeader(Constants.COMMON_HEADERS.HEADER_CLIENT_ID));
-        detectRisk(event, text);
-        Boolean responseOk = parseOk(text);
-        if (responseOk == null) {
-            // 分段返回时，完整报文在累积的预览里再试一次
-            responseOk = parseOk(event.getResponsePreview());
-        }
-        event.setResponseOk(responseOk);
+        applyOutcome(event, text);
         INSTANCE.completeEvent(event, status == 0, duration);
     }
 
