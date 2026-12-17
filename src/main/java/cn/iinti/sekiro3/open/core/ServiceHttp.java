@@ -358,6 +358,8 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             item.put("started", snapshot.getStarted());
             item.put("success", snapshot.getSuccess());
             item.put("failed", snapshot.getFailed());
+            item.put("risk", snapshot.getRisk());
+            item.put("invalid", snapshot.getInvalid());
             item.put("running", snapshot.getRunning());
             item.put("avgMs", snapshot.getAvgMs());
             item.put("maxMs", snapshot.getMaxDuration());
@@ -373,6 +375,8 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
                 actionItem.put("started", count.getStarted());
                 actionItem.put("success", count.getSuccess());
                 actionItem.put("failed", count.getFailed());
+                actionItem.put("risk", count.getRisk());
+                actionItem.put("invalid", count.getInvalid());
                 actions.add(actionItem);
             }
             item.put("actions", actions);
@@ -394,6 +398,8 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             item.put("started", 0L);
             item.put("success", 0L);
             item.put("failed", 0L);
+            item.put("risk", 0L);
+            item.put("invalid", 0L);
             item.put("running", 0L);
             item.put("avgMs", 0D);
             item.put("maxMs", 0L);

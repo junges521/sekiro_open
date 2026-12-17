@@ -18,6 +18,8 @@ public class ActionStats {
     private long started;
     private long success;
     private long failed;
+    private long risk;
+    private long invalid;
     private long totalDuration;
     private long maxDuration;
     private long lastAt;
@@ -32,8 +34,17 @@ public class ActionStats {
         started++;
     }
 
-    public synchronized void complete(boolean ok, long duration) {
-        if (ok) {
+    /**
+     * @param ok      响应状态是否为 0
+     * @param risk    返回内容是否命中风控规则
+     * @param invalid status=0 但不满足有效成功条件（无 ok 或 ok != true）
+     */
+    public synchronized void complete(boolean ok, boolean risk, boolean invalid, long duration) {
+        if (risk) {
+            this.risk++;
+        } else if (invalid) {
+            this.invalid++;
+        } else if (ok) {
             success++;
         } else {
             failed++;
@@ -60,7 +71,9 @@ public class ActionStats {
                 started,
                 success,
                 failed,
-                success + failed,
+                risk,
+                invalid,
+                success + failed + risk + invalid,
                 totalDuration,
                 maxDuration,
                 copiedLatencies,

@@ -11,6 +11,8 @@ public class ActionStatsSnapshot {
     private final long started;
     private final long success;
     private final long failed;
+    private final long risk;
+    private final long invalid;
     private final long completed;
     private final long totalDuration;
     private final long maxDuration;
@@ -23,6 +25,8 @@ public class ActionStatsSnapshot {
             long started,
             long success,
             long failed,
+            long risk,
+            long invalid,
             long completed,
             long totalDuration,
             long maxDuration,
@@ -34,6 +38,8 @@ public class ActionStatsSnapshot {
         this.started = started;
         this.success = success;
         this.failed = failed;
+        this.risk = risk;
+        this.invalid = invalid;
         this.completed = completed;
         this.totalDuration = totalDuration;
         this.maxDuration = maxDuration;
@@ -51,5 +57,9 @@ public class ActionStatsSnapshot {
         }
         int index = (int) Math.ceil(latencies.size() * 0.95D) - 1;
         return latencies.get(Math.max(0, Math.min(index, latencies.size() - 1)));
+    }
+
+    public double getSuccessRate() {
+        return completed == 0 ? 0 : (double) success * 100D / completed;
     }
 }

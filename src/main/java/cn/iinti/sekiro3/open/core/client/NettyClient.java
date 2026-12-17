@@ -128,14 +128,18 @@ public abstract class NettyClient {
 
     public void forwardInvoke(InvokeRecord invokeRecord) {
         int seq = newSeq();
+        // 先登记再写请求：设备响应可能比 write 完成回调更早到达，
+        // 如果先写后登记，这期间到达的响应会因为找不到记录被丢弃，最终表现为调用超时
+        invokeRecordMap.put(seq, invokeRecord);
+        invokeRecord.onForward(this, seq);
         channel.writeAndFlush(buildNettyClientRequest(invokeRecord.getRequest(), seq))
                 .addListener(future -> {
                     if (!future.isSuccess()) {
-                        invokeRecord.response(CommonRes.failed("write request to broken upstream: " + future.cause()));
-                        return;
+                        InvokeRecord pending = invokeRecordMap.remove(seq);
+                        if (pending != null) {
+                            pending.response(CommonRes.failed("write request to broken upstream: " + future.cause()));
+                        }
                     }
-                    invokeRecordMap.put(seq, invokeRecord);
-                    invokeRecord.afterForward(this, seq);
                 });
 
     }

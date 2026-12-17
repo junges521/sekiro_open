@@ -12,6 +12,11 @@ public class RpcCallEvent {
     public static final String STATUS_STREAMING = "STREAMING";
     public static final String STATUS_SUCCESS = "SUCCESS";
     public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_RISK = "RISK";
+    /**
+     * status=0 但不满足有效成功条件（缺少 ok 或 ok != true，且未命中风控）。
+     */
+    public static final String STATUS_INVALID = "INVALID";
 
     private final long id;
     private final long startedAt;
@@ -37,12 +42,21 @@ public class RpcCallEvent {
     private volatile String responsePreview;
     @Setter
     private volatile String error;
+    private volatile String riskReason;
+    /**
+     * 响应 JSON 顶层 ok 字段，null 表示响应里没有该字段。
+     */
+    @Setter
+    private volatile Boolean responseOk;
 
     @Getter(AccessLevel.NONE)
     private final AtomicBoolean completionGuard = new AtomicBoolean();
 
     @Getter(AccessLevel.NONE)
     private final AtomicBoolean clientAttachGuard = new AtomicBoolean();
+
+    @Getter(AccessLevel.NONE)
+    private final AtomicBoolean riskGuard = new AtomicBoolean();
 
     public RpcCallEvent(long id, long startedAt, String source, String group, String action, String requestPreview) {
         this.id = id;
@@ -73,5 +87,23 @@ public class RpcCallEvent {
 
     public boolean hasClientAttached() {
         return clientAttachGuard.get();
+    }
+
+    /**
+     * 标记本次调用命中风控规则。同一次调用只记录第一条命中的规则。
+     */
+    public boolean markRisk(String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            return false;
+        }
+        if (!riskGuard.compareAndSet(false, true)) {
+            return false;
+        }
+        this.riskReason = reason;
+        return true;
+    }
+
+    public boolean hasRisk() {
+        return riskGuard.get();
     }
 }

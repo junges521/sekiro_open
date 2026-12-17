@@ -66,6 +66,29 @@ The JSON APIs (cookie auth required) are:
 
 Any HTTP path other than the sekiro protocol paths (invoke / register / console endpoints) returns 404 and is never forwarded to an external site; visiting `/` redirects to the console.
 
+## Call outcome classification
+
+Every call is classified into one of four outcomes (used by the top metrics, action stats, device stats and the call list):
+
+* **Success (valid success)**: `status = 0` AND top-level `ok = true` in the response JSON AND no risk hit
+* **Risk**: the returned content matched a risk-control rule (highest priority)
+* **Invalid success**: `status = 0` but the valid-success conditions are not met — the response has no `ok` field, or `ok` is not true, and no risk hit
+* **Failed**: `status != 0`, or transport-level failures such as timeout, no device, upstream disconnect
+
+Success rate = success / (success + failed + risk + invalid).
+
+The check is **strict**: a non-JSON response, or a JSON response without a top-level `ok` field, is recorded as "invalid success". A device that only returns `status + data` will not be counted as a valid success until it also returns `ok`.
+
+## Risk-control detection
+
+The console inspects the **returned content** to decide whether the call was intercepted by risk control. A risk hit is recorded as "risk" and counted neither as success nor as failure.
+
+* Keywords (case-insensitive substring): system property `-Dsekiro.risk.keywords` or environment variable `SEKIRO_RISK_KEYWORDS`, comma separated. Without configuration a built-in default list is used (risk control, captcha, too many requests, rate limit, access denied, etc.)
+* Regex (case-insensitive): system property `-Dsekiro.risk.regex` or environment variable `SEKIRO_RISK_REGEX`, comma separated
+* An explicitly empty value disables the corresponding rule; configured keywords **replace** the built-in defaults
+
+The matched rule (`keyword:xxx` or `regex:xxx`) is shown in the call detail metadata, and `GET /business/metrics` exposes the active rules in its `riskRules` field.
+
 Build and run the Docker image:
 
 ```bash

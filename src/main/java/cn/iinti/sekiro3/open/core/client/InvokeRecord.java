@@ -53,7 +53,11 @@ public class InvokeRecord {
     }
 
 
-    public void afterForward(NettyClient nettyClient, Integer seq) {
+    /**
+     * 转发前的初始化：绑定设备、登记监控、启动超时计时。
+     * 必须在请求写出之前完成，否则极快返回的响应会因为 nettyClient 尚未赋值而失败。
+     */
+    public void onForward(NettyClient nettyClient, Integer seq) {
         this.seq = seq;
         this.nettyClient = nettyClient;
         RpcMonitor.setClient(monitorEvent, nettyClient.getClientId());

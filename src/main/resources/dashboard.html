@@ -230,6 +230,8 @@
         .failed { color: var(--red); background: #fcebea; }
         .running { color: var(--blue); background: #e9f2fc; }
         .streaming { color: var(--teal); background: #e8f5f3; }
+        .risk { color: var(--amber); background: #fdf3e3; }
+        .invalid { color: #475569; background: #eef2f6; }
 
         .response-detail {
             margin: 0;
@@ -417,6 +419,8 @@
                 <option value="">全部状态</option>
                 <option value="SUCCESS">成功</option>
                 <option value="FAILED">失败</option>
+                <option value="RISK">风控</option>
+                <option value="INVALID">无效成功</option>
                 <option value="RUNNING">进行中</option>
                 <option value="STREAMING">流式</option>
             </select>
@@ -434,6 +438,8 @@
         <div class="stat"><div class="stat-label">进行中</div><div class="stat-value" id="running">0</div></div>
         <div class="stat"><div class="stat-label">成功</div><div class="stat-value" id="success">0</div></div>
         <div class="stat"><div class="stat-label">失败</div><div class="stat-value" id="failed">0</div></div>
+        <div class="stat"><div class="stat-label">风控</div><div class="stat-value" id="riskCount">0</div></div>
+        <div class="stat"><div class="stat-label">无效成功</div><div class="stat-value" id="invalidCount">0</div></div>
         <div class="stat"><div class="stat-label">在线客户端</div><div class="stat-value" id="clientCount">0</div></div>
         <div class="stat"><div class="stat-label">设备 在线/总计</div><div class="stat-value" id="deviceCount">0 / 0</div></div>
         <div class="stat"><div class="stat-label">成功率</div><div class="stat-value" id="successRate">--</div></div>
@@ -470,16 +476,18 @@
             <table>
                 <thead>
                 <tr>
-                    <th style="width:13%">Group</th>
-                    <th style="width:17%">Client</th>
-                    <th style="width:7%">状态</th>
-                    <th class="num" style="width:7%">调用</th>
-                    <th class="num" style="width:7%">成功</th>
-                    <th class="num" style="width:7%">失败</th>
-                    <th class="num" style="width:10%">成功率</th>
-                    <th class="num" style="width:8%">平均</th>
-                    <th class="num" style="width:8%">P95</th>
-                    <th style="width:8%">最近调用</th>
+                    <th style="width:11%">Group</th>
+                    <th style="width:15%">Client</th>
+                    <th style="width:6%">状态</th>
+                    <th class="num" style="width:6%">调用</th>
+                    <th class="num" style="width:6%">成功</th>
+                    <th class="num" style="width:6%">失败</th>
+                    <th class="num" style="width:6%">风控</th>
+                    <th class="num" style="width:6%">无效</th>
+                    <th class="num" style="width:9%">成功率</th>
+                    <th class="num" style="width:7%">平均</th>
+                    <th class="num" style="width:7%">P95</th>
+                    <th style="width:7%">最近调用</th>
                     <th style="width:8%">常用 Action</th>
                 </tr>
                 </thead>
@@ -497,15 +505,17 @@
             <table>
                 <thead>
                 <tr>
-                    <th style="width:17%">Group</th>
-                    <th style="width:19%">Action</th>
-                    <th class="num" style="width:9%">调用</th>
-                    <th class="num" style="width:9%">成功</th>
-                    <th class="num" style="width:9%">失败</th>
-                    <th class="num" style="width:9%">平均</th>
-                    <th class="num" style="width:9%">P95</th>
-                    <th class="num" style="width:9%">最大</th>
-                    <th style="width:10%">最近</th>
+                    <th style="width:15%">Group</th>
+                    <th style="width:17%">Action</th>
+                    <th class="num" style="width:8%">调用</th>
+                    <th class="num" style="width:8%">成功</th>
+                    <th class="num" style="width:8%">失败</th>
+                    <th class="num" style="width:8%">风控</th>
+                    <th class="num" style="width:8%">无效</th>
+                    <th class="num" style="width:7%">平均</th>
+                    <th class="num" style="width:7%">P95</th>
+                    <th class="num" style="width:7%">最大</th>
+                    <th style="width:7%">最近</th>
                 </tr>
                 </thead>
                 <tbody id="actionRows"></tbody>
@@ -613,7 +623,7 @@
     }
 
     function statusLabel(status) {
-        const labels = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中', STREAMING: '流式' };
+        const labels = { SUCCESS: '成功', FAILED: '失败', RUNNING: '进行中', STREAMING: '流式', RISK: '风控', INVALID: '无效成功' };
         return labels[status] || status || '进行中';
     }
 
@@ -623,10 +633,12 @@
         element('running').textContent = summary.running ?? 0;
         element('success').textContent = summary.success ?? 0;
         element('failed').textContent = summary.failed ?? 0;
+        element('riskCount').textContent = summary.risk ?? 0;
+        element('invalidCount').textContent = summary.invalid ?? 0;
         element('clientCount').textContent = state.clients.length;
         const onlineDevices = state.devices.filter(item => item.online).length;
         element('deviceCount').textContent = onlineDevices + ' / ' + state.devices.length;
-        const completed = (summary.success || 0) + (summary.failed || 0);
+        const completed = (summary.success || 0) + (summary.failed || 0) + (summary.risk || 0) + (summary.invalid || 0);
         element('successRate').textContent = completed
             ? ((summary.success * 100) / completed).toFixed(1) + '%'
             : '--';
@@ -705,6 +717,8 @@
                 <td class="num">${item.started ?? 0}</td>
                 <td class="num">${item.success ?? 0}</td>
                 <td class="num">${item.failed ?? 0}</td>
+                <td class="num">${item.risk ?? 0}</td>
+                <td class="num">${item.invalid ?? 0}</td>
                 <td class="num">
                     <div class="rate">
                         <div class="rate-bar"><i class="${rate < 90 ? 'bad' : ''}" style="width:${Math.min(100, rate)}%"></i></div>
@@ -716,7 +730,7 @@
                 <td>${formatTime(item.lastAt)}</td>
                 <td title="${escapeHtml(actionsText)}">${escapeHtml(actionsText) || '--'}</td>
             </tr>`;
-        }).join('') || '<tr><td colspan="11" class="empty">暂无设备调用数据</td></tr>';
+        }).join('') || '<tr><td colspan="13" class="empty">暂无设备调用数据</td></tr>';
     }
 
     function renderActions() {
@@ -729,18 +743,24 @@
                 <td class="num">${item.started ?? 0}</td>
                 <td class="num">${item.success ?? 0}</td>
                 <td class="num">${item.failed ?? 0}</td>
+                <td class="num">${item.risk ?? 0}</td>
+                <td class="num">${item.invalid ?? 0}</td>
                 <td class="num">${formatDuration(item.avgMs ?? 0)}</td>
                 <td class="num">${formatDuration(item.p95Ms ?? 0)}</td>
                 <td class="num">${formatDuration(item.maxMs ?? 0)}</td>
                 <td>${formatTime(item.lastAt)}</td>
-            </tr>`).join('') || '<tr><td colspan="9" class="empty">暂无 Action 调用</td></tr>';
+            </tr>`).join('') || '<tr><td colspan="11" class="empty">暂无 Action 调用</td></tr>';
     }
 
     function renderEvents() {
         const rows = filterRows(state.events, item =>
             [item.group, item.action, item.clientId, item.requestPreview, item.responsePreview, item.error]
                 .map(value => value || '').join(' '), true);
-        element('eventMeta').textContent = rows.length + ' / ' + state.events.length + ' 条';
+        const rules = state.metrics?.riskRules || {};
+        const regexCount = (rules.regex || []).length;
+        const ruleText = '风控规则：关键字 ' + (rules.keywords || []).length + ' 个'
+            + (regexCount ? '，正则 ' + regexCount + ' 个' : '');
+        element('eventMeta').textContent = rows.length + ' / ' + state.events.length + ' 条 · ' + ruleText;
         element('eventRows').innerHTML = rows.map(item => {
             const responseText = item.responsePreview || item.error || '';
             return `
@@ -764,7 +784,8 @@
             element('detailMeta').textContent = '未选择调用';
             return;
         }
-        element('detailMeta').textContent = '#' + selected.id + ' · ' + selected.group + ' · ' + selected.action;
+        element('detailMeta').textContent = '#' + selected.id + ' · ' + selected.group + ' · ' + selected.action
+            + (selected.riskReason ? ' · 风控命中 ' + selected.riskReason : '');
         let payload = '请求参数：\n' + payloadText(selected.requestPreview);
         payload += '\n\nRPC 返回：\n';
         if (selected.responsePreview) {
@@ -776,6 +797,8 @@
         }
         payload += '\n\n元数据：' + JSON.stringify({
             status: selected.responseStatus,
+            ok: selected.responseOk ?? null,
+            risk: selected.riskReason || null,
             responseType: selected.responseType,
             responseBytes: selected.responseBytes,
             clientId: selected.clientId,

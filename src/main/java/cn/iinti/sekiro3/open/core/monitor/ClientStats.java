@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 设备维度的调用统计：同一个 group 下每个 clientId 的调用次数、成功/失败、耗时与流量。
+ * 设备维度的调用统计：同一个 group 下每个 clientId 的调用次数、成功/失败/风控/无效成功、耗时与流量。
  * 统计生命周期跟随进程，设备下线后历史数据仍然保留，便于排查"哪台设备在掉调用"。
  */
 public class ClientStats {
@@ -27,6 +27,8 @@ public class ClientStats {
     private long started;
     private long success;
     private long failed;
+    private long risk;
+    private long invalid;
     private long running;
     private long totalDuration;
     private long maxDuration;
@@ -35,7 +37,7 @@ public class ClientStats {
 
     private final ArrayDeque<Long> latencies = new ArrayDeque<>();
     /**
-     * action -> [started, success, failed]
+     * action -> [started, success, failed, risk, invalid]
      */
     private final Map<String, long[]> actionCounters = new LinkedHashMap<>();
 
@@ -50,12 +52,26 @@ public class ClientStats {
         actionCounter(action)[0]++;
     }
 
-    public synchronized void complete(String action, boolean ok, long duration, long bytes) {
+    /**
+     * @param ok      响应状态是否为 0
+     * @param risk    返回内容是否命中风控规则
+     * @param invalid status=0 但不满足有效成功条件（无 ok 或 ok != true）
+     */
+    public synchronized void complete(String action, boolean ok, boolean risk, boolean invalid, long duration, long bytes) {
         running = Math.max(0, running - 1);
-        if (ok) {
+        long[] counter = actionCounter(action);
+        if (risk) {
+            this.risk++;
+            counter[3]++;
+        } else if (invalid) {
+            this.invalid++;
+            counter[4]++;
+        } else if (ok) {
             success++;
+            counter[1]++;
         } else {
             failed++;
+            counter[2]++;
         }
         if (duration >= 0) {
             totalDuration += duration;
@@ -67,13 +83,6 @@ public class ClientStats {
         }
         responseBytes += Math.max(0, bytes);
         lastAt = System.currentTimeMillis();
-
-        long[] counter = actionCounter(action);
-        if (ok) {
-            counter[1]++;
-        } else {
-            counter[2]++;
-        }
     }
 
     public synchronized ClientStatsSnapshot snapshot() {
@@ -86,7 +95,7 @@ public class ClientStats {
         for (Map.Entry<String, long[]> entry : actionCounters.entrySet()) {
             long[] counter = entry.getValue();
             actions.add(new ClientStatsSnapshot.ActionCount(
-                    entry.getKey(), counter[0], counter[1], counter[2]));
+                    entry.getKey(), counter[0], counter[1], counter[2], counter[3], counter[4]));
         }
         actions.sort(Comparator.comparingLong(ClientStatsSnapshot.ActionCount::getStarted).reversed());
 
@@ -96,8 +105,10 @@ public class ClientStats {
                 started,
                 success,
                 failed,
+                risk,
+                invalid,
                 running,
-                success + failed,
+                success + failed + risk + invalid,
                 totalDuration,
                 maxDuration,
                 responseBytes,
@@ -118,12 +129,12 @@ public class ClientStats {
             key = OTHER_ACTION;
             counter = actionCounters.get(key);
             if (counter == null) {
-                counter = new long[3];
+                counter = new long[5];
                 actionCounters.put(key, counter);
             }
             return counter;
         }
-        counter = new long[3];
+        counter = new long[5];
         actionCounters.put(key, counter);
         return counter;
     }

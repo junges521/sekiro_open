@@ -14,6 +14,8 @@ public class ClientStatsSnapshot {
     private final long started;
     private final long success;
     private final long failed;
+    private final long risk;
+    private final long invalid;
     private final long running;
     private final long completed;
     private final long totalDuration;
@@ -29,6 +31,8 @@ public class ClientStatsSnapshot {
             long started,
             long success,
             long failed,
+            long risk,
+            long invalid,
             long running,
             long completed,
             long totalDuration,
@@ -43,6 +47,8 @@ public class ClientStatsSnapshot {
         this.started = started;
         this.success = success;
         this.failed = failed;
+        this.risk = risk;
+        this.invalid = invalid;
         this.running = running;
         this.completed = completed;
         this.totalDuration = totalDuration;
@@ -78,12 +84,16 @@ public class ClientStatsSnapshot {
         private final long started;
         private final long success;
         private final long failed;
+        private final long risk;
+        private final long invalid;
 
-        public ActionCount(String action, long started, long success, long failed) {
+        public ActionCount(String action, long started, long success, long failed, long risk, long invalid) {
             this.action = action;
             this.started = started;
             this.success = success;
             this.failed = failed;
+            this.risk = risk;
+            this.invalid = invalid;
         }
     }
 }
