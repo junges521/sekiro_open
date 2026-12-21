@@ -84,6 +84,8 @@ public class HttpFirstPacketHandler extends ChannelInboundHandlerAdapter {
             "/business/dashboardLogin", "/business/dashboardLogout", "/business/clients",
             "/business-demo/dashboardLogin", "/business-demo/dashboardLogout", "/business-demo/clients",
             "/business/deviceStats", "/business-demo/deviceStats",
+            "/business/businessList", "/business/businessSwitch",
+            "/business-demo/businessList", "/business-demo/businessSwitch",
     };
 
     //////// 下面两种场景，是需要在netty端聚合为http请求，并且在http端处理 ////

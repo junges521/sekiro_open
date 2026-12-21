@@ -444,6 +444,7 @@
         <div class="stat"><div class="stat-label">设备 在线/总计</div><div class="stat-value" id="deviceCount">0 / 0</div></div>
         <div class="stat"><div class="stat-label">成功率</div><div class="stat-value" id="successRate">--</div></div>
         <div class="stat"><div class="stat-label">Action 数</div><div class="stat-value" id="actionCount">0</div></div>
+        <div class="stat"><div class="stat-label">业务 停用/总数</div><div class="stat-value" id="businessCount">0 / 0</div></div>
     </section>
 
     <section class="panel" aria-label="在线客户端">
@@ -523,6 +524,35 @@
         </div>
     </section>
 
+    <section class="panel" aria-label="业务统计">
+        <div class="panel-head">
+            <div class="panel-title">业务统计</div>
+            <div class="panel-meta" id="businessMeta">--</div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th style="width:15%">业务 ID</th>
+                    <th style="width:6%">状态</th>
+                    <th class="num" style="width:6%">调用</th>
+                    <th class="num" style="width:6%">成功</th>
+                    <th class="num" style="width:6%">失败</th>
+                    <th class="num" style="width:6%">风控</th>
+                    <th class="num" style="width:6%">无效</th>
+                    <th class="num" style="width:6%">拒绝</th>
+                    <th class="num" style="width:10%">成功率</th>
+                    <th class="num" style="width:7%">平均</th>
+                    <th class="num" style="width:7%">P95</th>
+                    <th style="width:8%">最近</th>
+                    <th style="width:6%">操作</th>
+                </tr>
+                </thead>
+                <tbody id="businessRows"></tbody>
+            </table>
+        </div>
+    </section>
+
     <section class="panel" aria-label="最近调用">
         <div class="panel-head">
             <div class="panel-title">最近调用</div>
@@ -563,12 +593,14 @@
     const eventsUrl = basePath + '/rpcEvents';
     const clientsUrl = basePath + '/clients';
     const deviceUrl = basePath + '/deviceStats';
+    const businessUrl = basePath + '/businessList';
+    const businessSwitchUrl = basePath + '/businessSwitch';
     const loginUrl = basePath + '/dashboardLogin';
     const logoutUrl = basePath + '/dashboardLogout';
 
     const element = id => document.getElementById(id);
     const state = {
-        metrics: null, events: [], clients: [], devices: [],
+        metrics: null, events: [], clients: [], devices: [], businesses: [],
         selectedId: null, refreshTimer: null,
         clientFilter: null,
         online: true, authed: false
@@ -643,6 +675,8 @@
             ? ((summary.success * 100) / completed).toFixed(1) + '%'
             : '--';
         element('actionCount').textContent = summary.actionCount ?? 0;
+        const disabledBusiness = state.businesses.filter(item => !item.enabled).length;
+        element('businessCount').textContent = disabledBusiness + ' / ' + state.businesses.length;
         element('metricsMeta').textContent = state.online
             ? '更新于 ' + formatTime(summary.updatedAt || Date.now())
             : '连接异常';
@@ -752,9 +786,45 @@
             </tr>`).join('') || '<tr><td colspan="11" class="empty">暂无 Action 调用</td></tr>';
     }
 
+    function renderBusinesses() {
+        const search = element('searchInput').value.trim().toLowerCase();
+        const rows = state.businesses.filter(item => {
+            if (!search) return true;
+            return String(item.businessId || '').toLowerCase().includes(search);
+        });
+        const disabled = state.businesses.filter(item => !item.enabled).length;
+        element('businessMeta').textContent = '共 ' + state.businesses.length + ' 个业务'
+            + (disabled ? ' · 停用 ' + disabled + ' 个' : '')
+            + ' · 停用后调用直接拒绝（status=-6）';
+        element('businessRows').innerHTML = rows.map(item => {
+            const rate = Math.round((item.successRate || 0) * 10) / 10;
+            return `
+            <tr>
+                <td title="${escapeHtml(item.businessId)}">${escapeHtml(item.businessId)}</td>
+                <td><span class="status ${item.enabled ? 'success' : 'failed'}">${item.enabled ? '启用' : '停用'}</span></td>
+                <td class="num">${item.started ?? 0}</td>
+                <td class="num">${item.success ?? 0}</td>
+                <td class="num">${item.failed ?? 0}</td>
+                <td class="num">${item.risk ?? 0}</td>
+                <td class="num">${item.invalid ?? 0}</td>
+                <td class="num">${item.denied ?? 0}</td>
+                <td class="num">
+                    <div class="rate">
+                        <div class="rate-bar"><i class="${rate < 90 ? 'bad' : ''}" style="width:${Math.min(100, rate)}%"></i></div>
+                        <span>${rate}%</span>
+                    </div>
+                </td>
+                <td class="num">${formatDuration(item.avgMs ?? 0)}</td>
+                <td class="num">${formatDuration(item.p95Ms ?? 0)}</td>
+                <td>${formatTime(item.lastAt)}</td>
+                <td><button class="biz-toggle" data-biz="${escapeHtml(item.businessId)}" data-enable="${item.enabled ? 'false' : 'true'}" type="button">${item.enabled ? '停用' : '启用'}</button></td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="13" class="empty">暂无业务调用（请求携带 business_id 参数后统计）</td></tr>';
+    }
+
     function renderEvents() {
         const rows = filterRows(state.events, item =>
-            [item.group, item.action, item.clientId, item.requestPreview, item.responsePreview, item.error]
+            [item.group, item.action, item.clientId, item.businessId, item.requestPreview, item.responsePreview, item.error]
                 .map(value => value || '').join(' '), true);
         const rules = state.metrics?.riskRules || {};
         const regexCount = (rules.regex || []).length;
@@ -796,6 +866,7 @@
             payload += selected.status === 'SUCCESS' ? '（空响应）' : '等待返回';
         }
         payload += '\n\n元数据：' + JSON.stringify({
+            businessId: selected.businessId ?? null,
             status: selected.responseStatus,
             ok: selected.responseOk ?? null,
             risked: selected.responseRisked ?? null,
@@ -829,6 +900,7 @@
         renderDevices();
         renderClientChip();
         renderActions();
+        renderBusinesses();
         renderEvents();
         renderDetail();
         for (const row of document.querySelectorAll('.event-row')) {
@@ -837,8 +909,8 @@
         }
     }
 
-    async function requestJson(url) {
-        const response = await fetch(url, { cache: 'no-store' });
+    async function requestJson(url, options) {
+        const response = await fetch(url, { cache: 'no-store', ...(options || {}) });
         const json = await response.json().catch(() => null);
         if (!json || json.status !== 0) {
             const error = new Error(json?.message || 'HTTP ' + response.status);
@@ -858,16 +930,18 @@
     async function refresh() {
         if (!state.authed) return;
         try {
-            const [metricRes, eventRes, clientRes, deviceRes] = await Promise.all([
+            const [metricRes, eventRes, clientRes, deviceRes, businessRes] = await Promise.all([
                 requestJson(metricsUrl),
                 requestJson(eventsUrl + '?limit=300'),
                 requestJson(clientsUrl),
-                requestJson(deviceUrl)
+                requestJson(deviceUrl),
+                requestJson(businessUrl)
             ]);
             state.metrics = metricRes.data;
             state.events = eventRes.data.events || [];
             state.clients = clientRes.data || [];
             state.devices = deviceRes.data.devices || [];
+            state.businesses = businessRes.data || [];
             state.online = true;
             keepSelection();
             render();
@@ -901,6 +975,23 @@
         state.refreshTimer = null;
         if (state.authed && element('autoRefresh').checked) {
             state.refreshTimer = setInterval(refresh, 1000);
+        }
+    }
+
+    async function toggleBusiness(businessId, enable) {
+        try {
+            await requestJson(businessSwitchUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ business_id: businessId, enabled: enable })
+            });
+            await refresh();
+        } catch (error) {
+            if (error.needLogin) {
+                showLogin('登录状态已过期，请重新登录');
+            } else {
+                console.warn(error);
+            }
         }
     }
 
@@ -967,6 +1058,11 @@
         if (event.target.closest('#clientChip')) {
             state.clientFilter = null;
             render();
+            return;
+        }
+        const bizToggle = event.target.closest('.biz-toggle');
+        if (bizToggle) {
+            toggleBusiness(bizToggle.dataset.biz, bizToggle.dataset.enable === 'true');
             return;
         }
         const deviceRow = event.target.closest('.device-row');

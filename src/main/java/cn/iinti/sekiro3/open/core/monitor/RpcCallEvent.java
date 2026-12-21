@@ -26,6 +26,11 @@ public class RpcCallEvent {
     private final String requestPreview;
 
     private volatile String clientId;
+    /**
+     * 调用方携带的业务 ID（business_id 参数），null 表示未携带。
+     */
+    @Setter
+    private volatile String businessId;
     @Setter
     private volatile long endedAt;
     @Setter

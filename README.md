@@ -50,6 +50,7 @@ Open `http://127.0.0.1:5612/business/dashboard` for a login-protected console wi
 
 * Online client list (group, clientId, remote address, connect time, connected duration)
 * Device call statistics: per-device call count, success/failure, success rate, average latency, P95, last call time, top actions
+* Business statistics: when callers pass a `business_id` parameter, calls are aggregated per business with a one-click enable/disable switch
 * Per-action metrics: success/failure counts, average latency, P95, max latency
 * Recent calls with full request/response previews; click a device row to filter calls by that device
 
@@ -59,12 +60,22 @@ The JSON APIs (cookie auth required) are:
 
 * `GET /business/metrics`: aggregate action metrics
 * `GET /business/deviceStats`: per-device call statistics (online state, call count, success rate, latency, traffic, top actions)
+* `GET /business/businessList`: per-business call statistics with enable/disable state
+* `POST /business/businessSwitch` with `{"business_id": "xxx", "enabled": false}`: business call switch
 * `GET /business/rpcEvents`: recent call events and response previews, supporting `group`, `action`, `clientId`, `search`, `failed`, `limit`
 * `GET /business/clients`: online client list
 * `POST /business/dashboardLogin` with `{"password": "..."}`: login and issue the auth cookie
 * `GET /business/dashboardLogout`: logout and clear the cookie
 
 Any HTTP path other than the sekiro protocol paths (invoke / register / console endpoints) returns 404 and is never forwarded to an external site; visiting `/` redirects to the console.
+
+## Business switch (business_id)
+
+`/business/invoke` accepts an optional `business_id` parameter (any business identifier). The console aggregates calls per business, and the "Business stats" panel can disable/enable a business.
+
+* When disabled, calls with that `business_id` are rejected immediately with `{"status":-6,"message":"business_id xxx is disabled"}` and never forwarded to a device; rejected calls are counted in the "denied" column
+* Calls without a `business_id` are not affected by the switch
+* Switch state is kept in memory; all businesses are re-enabled after a restart
 
 ## Call outcome classification
 

@@ -51,6 +51,7 @@ Sekiro主要提供的功能是： 受限上下文环境下的功能外放，服�
 
 * 在线客户端列表（group、clientId、来源地址、上线时间、已连接时长）
 * 设备调用情况：每台设备的调用量、成功/失败、成功率、平均耗时、P95、最近调用时间、常用 action
+* 业务统计：调用方携带 `business_id` 参数时按业务聚合，支持一键停用/启用业务调用
 * Action 统计：每个 action 的成功/失败次数、平均耗时、P95、最大耗时
 * 最近调用记录与完整的请求/返回内容，点击设备行可以只看该设备的调用
 
@@ -60,12 +61,22 @@ Sekiro主要提供的功能是： 受限上下文环境下的功能外放，服�
 
 * `GET /business/metrics`：action 汇总统计
 * `GET /business/deviceStats`：设备维度调用统计（在线状态、调用量、成功率、耗时、流量、常用 action）
+* `GET /business/businessList`：业务维度调用统计与启停状态
+* `POST /business/businessSwitch`，请求体 `{"business_id": "xxx", "enabled": false}`：业务调用开关
 * `GET /business/rpcEvents`：最近调用事件和响应预览，支持 `group`、`action`、`clientId`、`search`、`failed`、`limit` 参数
 * `GET /business/clients`：在线客户端列表
 * `POST /business/dashboardLogin`，请求体 `{"password": "..."}`：登录并下发访问 Cookie
 * `GET /business/dashboardLogout`：退出登录并清除 Cookie
 
 除 sekiro 协议路径（invoke / register / 控制台相关接口）外，其他 HTTP 路径一律返回 404，不会转发到任何外部站点；访问根路径 `/` 会直接跳转到控制台。
+
+## 业务开关（business_id）
+
+调用 `/business/invoke` 时可携带可选参数 `business_id`（任意业务标识），控制台会按业务维度统计调用情况；在「业务统计」面板可以停用/启用某个业务。
+
+* 停用后，该 `business_id` 的调用会被直接拒绝，返回 `{"status":-6,"message":"business_id xxx is disabled"}`，不会转发到设备，拦截次数记录在「拒绝」列
+* 没有携带 `business_id` 的调用不受开关影响
+* 开关状态保存在内存中，服务重启后所有业务恢复启用
 
 ## 调用结果判定
 

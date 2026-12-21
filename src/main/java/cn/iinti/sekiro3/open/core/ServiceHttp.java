@@ -16,6 +16,7 @@ import cn.iinti.sekiro3.open.core.client.InvokeRecord;
 import cn.iinti.sekiro3.open.core.client.NettyClient;
 import cn.iinti.sekiro3.open.core.client.NettySekiroGroup;
 import cn.iinti.sekiro3.open.core.client.OnlineClient;
+import cn.iinti.sekiro3.open.core.monitor.BusinessStatsSnapshot;
 import cn.iinti.sekiro3.open.core.monitor.ClientStatsSnapshot;
 import cn.iinti.sekiro3.open.core.monitor.MonitorAuth;
 import cn.iinti.sekiro3.open.core.monitor.RpcMonitor;
@@ -187,6 +188,23 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
             return;
         }
 
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/businessList", "/business-demo/businessList")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(collectBusinessStats())))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
+        if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/businessSwitch", "/business-demo/businessSwitch")) {
+            if (!dashboardAuthorized(req)) {
+                return;
+            }
+            handleBusinessSwitch(req, method, channel);
+            return;
+        }
+
         if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/rpcEvents", "/business-demo/rpcEvents")) {
             if (!dashboardAuthorized(req)) {
                 return;
@@ -224,6 +242,14 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
         JSONObject requestJson = buildRequestJson(req, method, contentType);
         recorder.recordEvent(() -> "the sekiro invoke request: " + requestJson);
         if (StringUtils.equalsAnyIgnoreCase(urlPath, "/business/invoke", "/business-demo/invoke")) {
+            String businessId = StringUtils.trimToNull(requestJson.getString(RpcMonitor.BUSINESS_ID));
+            if (!RpcMonitor.get().isBusinessEnabled(businessId)) {
+                RpcMonitor.recordDenied(businessId);
+                channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.failed(
+                        CommonRes.statusDeny, "business_id " + businessId + " is disabled")))
+                        .addListener(ChannelFutureListener.CLOSE);
+                return;
+            }
             InvokeRecord invokeRecord = new InvokeRecord(requestJson, ctx.channel(), HttpHeaders.isKeepAlive(req));
 
             NettySekiroGroup.accessAndAllocate(requestJson, value -> {
@@ -431,6 +457,73 @@ public class ServiceHttp extends SimpleChannelInboundHandler<FullHttpRequest> {
 
     private static String deviceKey(String group, String clientId) {
         return group + "\u0000" + clientId;
+    }
+
+    /**
+     * 业务维度调用统计 + 当前开关状态，供控制台展示与业务开关控制。
+     */
+    private List<JSONObject> collectBusinessStats() {
+        List<JSONObject> result = new ArrayList<>();
+        for (BusinessStatsSnapshot snapshot : RpcMonitor.get().businessSnapshots()) {
+            JSONObject item = new JSONObject(new LinkedHashMap<>());
+            item.put("businessId", snapshot.getBusinessId());
+            item.put("started", snapshot.getStarted());
+            item.put("success", snapshot.getSuccess());
+            item.put("failed", snapshot.getFailed());
+            item.put("risk", snapshot.getRisk());
+            item.put("invalid", snapshot.getInvalid());
+            item.put("denied", snapshot.getDenied());
+            item.put("running", snapshot.getRunning());
+            item.put("completed", snapshot.getCompleted());
+            item.put("avgMs", snapshot.getAvgMs());
+            item.put("maxMs", snapshot.getMaxDuration());
+            item.put("p95Ms", snapshot.getP95Ms());
+            item.put("successRate", snapshot.getSuccessRate());
+            item.put("lastAt", snapshot.getLastAt());
+            item.put("enabled", RpcMonitor.get().isBusinessEnabled(snapshot.getBusinessId()));
+            result.add(item);
+        }
+        return result;
+    }
+
+    private void handleBusinessSwitch(FullHttpRequest req, HttpMethod method, Channel channel) {
+        JSONObject params = new JSONObject(new LinkedHashMap<>());
+        for (Map.Entry<String, List<String>> entry : queryStringDecoder.parameters().entrySet()) {
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+            params.put(entry.getKey(), entry.getValue().get(0));
+        }
+        if (method.equals(HttpMethod.POST)) {
+            String body = req.content().toString(StandardCharsets.UTF_8);
+            try {
+                JSONObject bodyJson = JSONObject.parseObject(body, Feature.OrderedField);
+                if (bodyJson != null) {
+                    params.putAll(bodyJson);
+                }
+            } catch (JSONException ignored) {
+                // keep query params only
+            }
+        }
+        String businessId = StringUtils.trimToNull(params.getString(RpcMonitor.BUSINESS_ID));
+        String enabled = params.getString("enabled");
+        boolean enable;
+        if ("true".equalsIgnoreCase(enabled)) {
+            enable = true;
+        } else if ("false".equalsIgnoreCase(enabled)) {
+            enable = false;
+        } else {
+            channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(
+                    CommonRes.failed("the param {business_id} and {enabled=true|false} are required")))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+        RpcMonitor.get().setBusinessEnabled(businessId, enable);
+        JSONObject result = new JSONObject(new LinkedHashMap<>());
+        result.put("businessId", businessId);
+        result.put("enabled", enable);
+        channel.writeAndFlush(NettyUtils.buildJSONHttpResponse(CommonRes.success(result)))
+                .addListener(ChannelFutureListener.CLOSE);
     }
 
     private static final class DeviceRow {

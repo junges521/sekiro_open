@@ -20,6 +20,8 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,6 +31,11 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class RpcMonitor {
     private static final int MAX_EVENTS = 300;
     private static final int MAX_PREVIEW = 8 * 1024;
+
+    /**
+     * 业务 ID 参数名：调用方可携带 business_id，用于业务维度统计与业务开关调用控制。
+     */
+    public static final String BUSINESS_ID = "business_id";
 
     private static final RpcMonitor INSTANCE = new RpcMonitor();
 
@@ -40,7 +47,9 @@ public final class RpcMonitor {
     private final AtomicLong totalInvalid = new AtomicLong();
     private final AtomicInteger running = new AtomicInteger();
     private final ConcurrentSkipListMap<String, ActionStats> actions = new ConcurrentSkipListMap<>();
+    private final ConcurrentSkipListMap<String, BusinessStats> businesses = new ConcurrentSkipListMap<>();
     private final ConcurrentSkipListMap<String, ClientStats> clients = new ConcurrentSkipListMap<>();
+    private final Set<String> disabledBusinesses = ConcurrentHashMap.newKeySet();
     private final Deque<RpcCallEvent> recentEvents = new ConcurrentLinkedDeque<>();
 
     private RpcMonitor() {
@@ -53,6 +62,7 @@ public final class RpcMonitor {
     public static RpcCallEvent start(JSONObject request, Channel requestChannel) {
         String group = StringUtils.defaultIfBlank(request.getString(Constants.REVERSED_WORDS.GROUP), "unknown");
         String action = StringUtils.defaultIfBlank(request.getString(Constants.REVERSED_WORDS.ACTION), "unknown");
+        String businessId = StringUtils.trimToNull(request.getString(BUSINESS_ID));
         String requestPreview = truncate(request.toJSONString());
         RpcCallEvent event = new RpcCallEvent(
                 INSTANCE.idGenerator.incrementAndGet(),
@@ -62,14 +72,46 @@ public final class RpcMonitor {
                 action,
                 requestPreview
         );
+        event.setBusinessId(businessId);
 
         String statsKey = group + "\u0000" + action;
         ActionStats stats = INSTANCE.actions.computeIfAbsent(statsKey, key -> new ActionStats(group, action));
         stats.start();
+        if (businessId != null) {
+            INSTANCE.businessStats(businessId).start();
+        }
         INSTANCE.totalStarted.incrementAndGet();
         INSTANCE.running.incrementAndGet();
         INSTANCE.appendEvent(event);
         return event;
+    }
+
+    /**
+     * 业务开关：business_id 为空时不做控制，始终允许。
+     */
+    public boolean isBusinessEnabled(String businessId) {
+        return StringUtils.isBlank(businessId) || !disabledBusinesses.contains(businessId);
+    }
+
+    public void setBusinessEnabled(String businessId, boolean enabled) {
+        if (StringUtils.isBlank(businessId)) {
+            return;
+        }
+        if (enabled) {
+            disabledBusinesses.remove(businessId);
+        } else {
+            disabledBusinesses.add(businessId);
+        }
+    }
+
+    /**
+     * 被业务开关拒绝的调用没有调用记录，单独计数便于观察拦截量。
+     */
+    public static void recordDenied(String businessId) {
+        if (StringUtils.isBlank(businessId)) {
+            return;
+        }
+        INSTANCE.businessStats(businessId.trim()).deny();
     }
 
     public static void setClient(RpcCallEvent event, String clientId) {
@@ -156,6 +198,7 @@ public final class RpcMonitor {
         running.decrementAndGet();
         completeStats(event, statusOk, risk, invalid, duration);
         completeClientStats(event, statusOk, risk, invalid, duration);
+        completeBusinessStats(event, statusOk, risk, invalid, duration);
     }
 
     /**
@@ -365,6 +408,7 @@ public final class RpcMonitor {
             if (StringUtils.isNotBlank(normalizedSearch)
                     && !StringUtils.lowerCase(event.getAction() + " " + event.getGroup() + " "
                     + StringUtils.defaultString(event.getClientId()) + " "
+                    + StringUtils.defaultString(event.getBusinessId()) + " "
                     + StringUtils.defaultString(event.getRequestPreview()) + " "
                     + StringUtils.defaultString(event.getResponsePreview()))
                     .contains(normalizedSearch)) {
@@ -406,6 +450,20 @@ public final class RpcMonitor {
         return clients.computeIfAbsent(key, k -> new ClientStats(group, clientId));
     }
 
+    private BusinessStats businessStats(String businessId) {
+        return businesses.computeIfAbsent(businessId, BusinessStats::new);
+    }
+
+    private void completeBusinessStats(RpcCallEvent event, boolean ok, boolean risk, boolean invalid, long duration) {
+        if (event.getBusinessId() == null) {
+            return;
+        }
+        BusinessStats stats = businesses.get(event.getBusinessId());
+        if (stats != null) {
+            stats.complete(ok, risk, invalid, duration);
+        }
+    }
+
     /**
      * 设备维度的调用统计快照，按调用量倒序返回。
      */
@@ -415,6 +473,18 @@ public final class RpcMonitor {
             snapshots.add(stats.snapshot());
         }
         snapshots.sort(Comparator.comparingLong(ClientStatsSnapshot::getStarted).reversed());
+        return snapshots;
+    }
+
+    /**
+     * 业务维度的调用统计快照，按调用量倒序返回。
+     */
+    public List<BusinessStatsSnapshot> businessSnapshots() {
+        List<BusinessStatsSnapshot> snapshots = new ArrayList<>();
+        for (BusinessStats stats : businesses.values()) {
+            snapshots.add(stats.snapshot());
+        }
+        snapshots.sort(Comparator.comparingLong(BusinessStatsSnapshot::getStarted).reversed());
         return snapshots;
     }
 
